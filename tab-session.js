@@ -1,0 +1,70 @@
+// ماژول وضعیت تب: روشن/خاموش بودن ترجمه برای هر تب و اجرای اسکریپت محتوا در آن
+// TabSession module. Interface: createTabSession({ tabs, scripting, session })
+//   getState(tabId)            -> { on }
+//   setOn(tabId, on)           -> content script's result ({ ok, total, translated, failed }) or { ok:false, error }
+//   onNavigated(tabId, url)    -> re-applies translation if the tab is on; never throws
+//   forget(tabId)              -> drops the tab's state (tab closed)
+// `tabs`, `scripting` and `session` are chrome.tabs, chrome.scripting and chrome.storage.session
+// (or fakes with the same shape in tests).
+(function (root) {
+  const CONTENT_FILES = ["font.js", "content.js"];
+  const keyFor = (tabId) => `tab_${tabId}`;
+
+  function createTabSession({ tabs, scripting, session }) {
+    async function isOn(tabId) {
+      const key = keyFor(tabId);
+      const st = await session.get(key);
+      return !!(st && st[key]);
+    }
+
+    // اگر اسکریپت محتوا هنوز در صفحه نیست، تزریق و سپس روشن می‌شود.
+    // font.js و content.js در برابر تزریق دوباره محافظت شده‌اند.
+    async function ensureTranslating(tabId) {
+      try {
+        return await tabs.sendMessage(tabId, { type: "TRANSLATE_ON" });
+      } catch (e) {
+        await scripting.executeScript({ target: { tabId }, files: CONTENT_FILES });
+        return await tabs.sendMessage(tabId, { type: "TRANSLATE_ON" });
+      }
+    }
+
+    async function getState(tabId) {
+      return { on: await isOn(tabId) };
+    }
+
+    async function setOn(tabId, on) {
+      const key = keyFor(tabId);
+      if (!on) {
+        await session.remove(key);
+        try { await tabs.sendMessage(tabId, { type: "TRANSLATE_OFF" }); } catch (e) {}
+        return { ok: true };
+      }
+      await session.set({ [key]: true });
+      let result;
+      try {
+        result = await ensureTranslating(tabId);
+      } catch (e) {
+        result = { ok: false, error: String((e && e.message) || e) };
+      }
+      return result && typeof result === "object" ? result : { ok: false, error: "no response" };
+    }
+
+    // بعد از رفتن به صفحه‌ی جدید یا رفرش. اگر دسترسی نداریم (activeTab بعد از رفتن به
+    // سایت دیگر از بین می‌رود) وضعیت «روشن» حفظ می‌شود تا باز کردن پاپ‌آپ آن را دوباره اعمال کند.
+    async function onNavigated(tabId, url) {
+      if (url && !/^https?:/i.test(url)) return;
+      if (!(await isOn(tabId))) return;
+      try { await ensureTranslating(tabId); } catch (e) {}
+    }
+
+    async function forget(tabId) {
+      try { await session.remove(keyFor(tabId)); } catch (e) {}
+    }
+
+    return { getState, setOn, onNavigated, forget };
+  }
+
+  const api = { createTabSession };
+  root.FarsifyTabSession = api;
+  if (typeof module === "object" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : self);

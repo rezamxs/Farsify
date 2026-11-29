@@ -1,0 +1,124 @@
+// Tests for the TabSession module (tab-session.js): per-tab on/off state and
+// getting the content script running in a tab. Driven through its interface with a
+// fake chrome adapter: createTabSession({ tabs, scripting, session }).
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createTabSession } = require("../tab-session.js");
+
+// Fake browser: each tab has a URL, whether we hold access to it, and whether
+// the content script is currently loaded in the page.
+function fakeBrowser() {
+  const tabsState = new Map();
+  const store = {};
+  const log = [];
+  const tabs = {
+    async sendMessage(tabId, msg) {
+      const t = tabsState.get(tabId);
+      log.push(["send", tabId, msg.type]);
+      if (!t || !t.scriptLoaded) throw new Error("Could not establish connection. Receiving end does not exist.");
+      if (msg.type === "TRANSLATE_ON") { t.translated = true; return { ok: true, total: 3, translated: 3, failed: 0 }; }
+      if (msg.type === "TRANSLATE_OFF") { t.translated = false; return { ok: true }; }
+    }
+  };
+  const scripting = {
+    async executeScript({ target, files }) {
+      const t = tabsState.get(target.tabId);
+      log.push(["inject", target.tabId, files.join(",")]);
+      if (!t || !t.access) throw new Error("Cannot access contents of the page. Extension manifest must request permission to access the respective host.");
+      t.scriptLoaded = true;
+    }
+  };
+  const session = {
+    async get(key) { return key in store ? { [key]: store[key] } : {}; },
+    async set(obj) { Object.assign(store, obj); },
+    async remove(key) { delete store[key]; }
+  };
+  return {
+    tabs, scripting, session, log, store,
+    open(tabId, url, { access = true } = {}) { tabsState.set(tabId, { url, access, scriptLoaded: false, translated: false }); },
+    // a navigation unloads the content script; activeTab access survives same-origin only
+    navigate(tabId, url) {
+      const t = tabsState.get(tabId);
+      const sameOrigin = new URL(t.url).origin === new URL(url).origin;
+      Object.assign(t, { url, scriptLoaded: false, translated: false, access: t.access && sameOrigin });
+    },
+    grantActiveTab(tabId) { tabsState.get(tabId).access = true; }, // user clicked the toolbar icon
+    tab(tabId) { return tabsState.get(tabId); }
+  };
+}
+
+test("turning a tab on injects the scripts and reports the content script's result", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  const res = await s.setOn(1, true);
+  assert.deepEqual(res, { ok: true, total: 3, translated: 3, failed: 0 });
+  assert.equal(b.tab(1).translated, true);
+  assert.deepEqual(await s.getState(1), { on: true });
+});
+
+test("turning a tab on when the content script is already loaded does not inject again", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  await s.setOn(1, true);
+  b.log.length = 0;
+  await s.setOn(1, true);
+  assert.deepEqual(b.log.filter(l => l[0] === "inject"), []);
+});
+
+test("turning a tab off restores the page and forgets the state", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  await s.setOn(1, true);
+  assert.deepEqual(await s.setOn(1, false), { ok: true });
+  assert.equal(b.tab(1).translated, false);
+  assert.deepEqual(await s.getState(1), { on: false });
+});
+
+test("a failure to reach the page is reported, not thrown", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a", { access: false });
+  const s = createTabSession(b);
+  const res = await s.setOn(1, true);
+  assert.equal(res.ok, false);
+  assert.match(res.error, /Cannot access/);
+});
+
+test("re-applies translation after a same-site navigation", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  await s.setOn(1, true);
+  b.navigate(1, "https://example.com/b");
+  await s.onNavigated(1, "https://example.com/b");
+  assert.equal(b.tab(1).translated, true);
+});
+
+test("does nothing after navigation when the tab is off, or on a non-web page", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a"); b.open(2, "https://example.com/a");
+  const s = createTabSession(b);
+  await s.onNavigated(1, "https://example.com/b");
+  await s.setOn(2, true); b.log.length = 0;
+  b.navigate(2, "https://example.com/x");
+  await s.onNavigated(2, "chrome://newtab/");
+  assert.deepEqual(b.log, []);
+});
+
+test("after a cross-site navigation loses access, the tab stays marked on and re-applies once the user grants access", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  await s.setOn(1, true);
+  b.navigate(1, "https://other.org/");
+  await s.onNavigated(1, "https://other.org/"); // must not throw
+  assert.equal(b.tab(1).translated, false);
+  assert.deepEqual(await s.getState(1), { on: true });
+  b.grantActiveTab(1); // user opens the popup
+  const res = await s.setOn(1, true);
+  assert.equal(res.ok, true);
+  assert.equal(b.tab(1).translated, true);
+});
+
+test("closing a tab forgets its state", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  await s.setOn(1, true);
+  await s.forget(1);
+  assert.deepEqual(await s.getState(1), { on: false });
+});

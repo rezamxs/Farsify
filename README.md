@@ -15,7 +15,7 @@ A browser extension that translates web pages into **Persian (Farsi)** with one 
 - ✒️ Vazirmatn font with proper Persian line-height
 - 🧩 Translates text only — page layout and design stay untouched
 - 🔀 Per-tab on/off toggle in the toolbar popup. Turn it off and the original text is restored
-- 🔄 Keeps translating content that loads later, and re-applies after a reload or navigation within the same site (on a different site, turn it on again from the popup)
+- 🔄 Keeps translating content that loads later, and re-applies after a reload or navigation within the same site (after moving to a different site, just open the popup and it re-applies)
 - ⛔ Skips code blocks, form fields, editable areas, and anything marked `translate="no"` / `.notranslate`
 - 💾 Caches up to ~2,000 translations locally to save requests
 
@@ -73,7 +73,7 @@ When translation is on, the text of the page is sent to the **MyMemory** transla
 - فونت وزیرمتن با ارتفاع خط مناسب فارسی
 - فقط متن ترجمه می‌شود؛ چیدمان و طراحی سایت دست‌نخورده می‌ماند
 - کلید روشن/خاموش جدا برای هر تب در پنجره‌ی افزونه؛ با خاموش کردن، متن اصلی برمی‌گردد
-- محتوایی که بعداً به صفحه اضافه می‌شود هم ترجمه می‌شود، و بعد از رفرش یا رفتن به صفحه‌ی دیگری از همان سایت، ترجمه دوباره اعمال می‌شود (در سایت دیگر، دوباره از پنجره‌ی افزونه روشنش کنید)
+- محتوایی که بعداً به صفحه اضافه می‌شود هم ترجمه می‌شود، و بعد از رفرش یا رفتن به صفحه‌ی دیگری از همان سایت، ترجمه دوباره اعمال می‌شود (بعد از رفتن به سایت دیگر، کافی است پنجره‌ی افزونه را باز کنید تا دوباره اعمال شود)
 - کد، فرم‌ها، بخش‌های قابل ویرایش و هر چیزی که با `translate="no"` یا `.notranslate` علامت خورده ترجمه نمی‌شود تا صفحه خراب نشود
 - تا حدود ۲۰۰۰ ترجمه به‌صورت محلی کش می‌شود تا درخواست‌ها کمتر شوند
 

@@ -27,6 +27,9 @@ jobs:
           find . -name '*.js' -not -path './node_modules/*' -not -path './dist/*' -print0 \
             | xargs -0 -n1 sh -c 'echo "node --check $0" && node --check "$0"'
 
+      - name: Unit tests
+        run: node --test tests/*.test.js
+
       - name: Validate manifest.json
         run: python3 -c "import json;json.load(open('manifest.json'));print('manifest.json OK')"
 

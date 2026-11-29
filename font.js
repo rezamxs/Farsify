@@ -17,13 +17,11 @@
       font-display: swap;
     }
     /* فونت و ارتفاع خط فقط روی عناصری که متنشان ترجمه شده اعمال می‌شود
-       تا فونت‌های آیکون (Font Awesome، Material Icons) و چیدمان صفحه خراب نشوند */
+       تا فونت‌های آیکون (Font Awesome، Material Icons) و چیدمان صفحه خراب نشوند،
+       و فقط متن‌های ترجمه‌شده راست‌چین می‌شوند، نه چیدمان صفحه */
     html[fa-trans="on"] [fa-trans-applied] {
       font-family: 'VazirmatnExt', 'Vazirmatn', Tahoma, sans-serif !important;
       line-height: 1.9 !important;
-    }
-    /* فقط متن‌های تازه ترجمه‌شده راست‌چین می‌شوند، نه چیدمان صفحه */
-    html[fa-trans="on"] [fa-trans-applied] {
       direction: rtl !important;
       unicode-bidi: isolate !important;
       text-align: start !important;
