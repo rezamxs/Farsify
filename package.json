@@ -1,0 +1,11 @@
+{
+  "name": "farsify",
+  "private": true,
+  "description": "Development tooling for the Farsify browser extension (tests only; nothing here is shipped in the extension).",
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

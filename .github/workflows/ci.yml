@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: ["main"]
+  # every pull request, including ones stacked on another branch
   pull_request:
-    branches: ["main"]
 
 permissions:
   contents: read
@@ -20,6 +20,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+
+      - name: Install dev dependencies (jsdom, tests only)
+        run: npm ci --no-audit --no-fund
 
       - name: Syntax-check JavaScript
         run: |
