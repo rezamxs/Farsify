@@ -14,6 +14,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check tag matches manifest version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('manifest.json'))['version'])")
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match manifest.json version $VERSION (expected tag v$VERSION)"
+            exit 1
+          fi
+          echo "Tag $TAG matches manifest.json version $VERSION"
+
       - name: Build extension packages
         run: python3 build.py
 
