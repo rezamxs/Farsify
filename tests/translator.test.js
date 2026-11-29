@@ -131,3 +131,128 @@ test("translates the whole of a text longer than Google's 4800-char limit", asyn
   assert.ok(net.calls.every(c => c.q.length <= 4800));
   assert.ok(out);
 });
+
+// ---- persisted cache: format, order and size cap -------------------------------
+// Runs a translator against `storage`, then fires its debounced persist.
+async function translateAndPersist(storage, texts, opts = {}) {
+  let flush = null;
+  const t = createTranslator({
+    fetch: fakeNetwork({ myMemory: mmOk, google: googleOk }).fetch,
+    storage, setTimer: (fn) => { flush = fn; return 1; }, ...opts
+  });
+  for (const text of texts) await t.translateBatch([text]);
+  if (flush) flush();
+  await new Promise(r => setImmediate(r));
+  return t;
+}
+
+test("persists the cache as [text, translation] pairs, oldest first", async () => {
+  const storage = memoryStorage();
+  await translateAndPersist(storage, ["b", "2024", "a"]);
+  assert.deepEqual(storage.data.translation_cache, [["b", "fa:b"], ["2024", "fa:2024"], ["a", "fa:a"]]);
+});
+
+test("keeps least-recently-used order across a restart, including number-like texts", async () => {
+  // Object.fromEntries used to move integer-like keys ("2024") to the front, so they were evicted first.
+  const storage = memoryStorage();
+  await translateAndPersist(storage, ["old", "2024", "new"], { cacheMax: 3 });
+  const net = fakeNetwork({ myMemory: mmOk, google: googleOk });
+  const t = createTranslator({ fetch: net.fetch, storage, cacheMax: 3, ...noTimers });
+  await t.translateBatch(["fresh"]); // loads the 3 saved entries, adds one, evicts the oldest ("old")
+  net.calls.length = 0;
+  await t.translateBatch(["2024", "new"]);
+  assert.deepEqual(net.calls, [], "2024 and new are still cached");
+  await t.translateBatch(["old"]);
+  assert.deepEqual(net.calls.map(c => c.q), ["old"]);
+});
+
+test("reads a cache saved in the old { text: translation } format", async () => {
+  const storage = memoryStorage({ translation_cache: { Hello: "سلام", World: "دنیا" } });
+  const net = fakeNetwork({ myMemory: fail, google: fail });
+  const t = createTranslator({ fetch: net.fetch, storage, ...noTimers });
+  assert.deepEqual(await t.translateBatch(["Hello", "World"]), ["سلام", "دنیا"]);
+  assert.equal(net.calls.length, 0);
+});
+
+test("rewrites an old-format cache in the new format on the next save", async () => {
+  const storage = memoryStorage({ translation_cache: { Hello: "سلام" } });
+  await translateAndPersist(storage, ["World"]);
+  assert.deepEqual(storage.data.translation_cache, [["Hello", "سلام"], ["World", "fa:World"]]);
+});
+
+test("ignores a corrupt saved cache instead of failing", async () => {
+  for (const bad of ["oops", 42, null, [["ok", "خوب"], ["bad"], [1, 2], "x"]]) {
+    const storage = memoryStorage({ translation_cache: bad });
+    const net = fakeNetwork({ myMemory: mmOk, google: googleOk });
+    const t = createTranslator({ fetch: net.fetch, storage, ...noTimers });
+    assert.deepEqual(await t.translateBatch(["Hello"]), ["fa:Hello"]);
+  }
+  const storage = memoryStorage({ translation_cache: [["ok", "خوب"], ["bad"], [1, 2]] });
+  const t = createTranslator({ fetch: fakeNetwork({ myMemory: fail, google: fail }).fetch, storage, ...noTimers });
+  assert.deepEqual(await t.translateBatch(["ok"]), ["خوب"]);
+});
+
+test("caps the cache by size, evicting the oldest entries first", async () => {
+  const storage = memoryStorage();
+  // each entry: 100 ASCII chars + "fa:" + 100 chars + 8 overhead = 211 bytes; cap fits 4
+  const texts = ["a", "b", "c", "d", "e", "f"].map(ch => ch.repeat(100));
+  await translateAndPersist(storage, texts, { cacheMaxBytes: 211 * 4 });
+  assert.deepEqual(storage.data.translation_cache.map(([k]) => k[0]), ["c", "d", "e", "f"]);
+});
+
+test("counts non-ASCII text by its UTF-8 size", async () => {
+  // key: 50 ASCII bytes; value: "س" × 50 = 100 bytes (2 bytes each in UTF-8); + 8 → 158 bytes.
+  // Counted as UTF-16 length it would be only 108, and three entries would fit under 400.
+  const persian = "س".repeat(50);
+  let fetched = 0;
+  const t = createTranslator({
+    fetch: async () => { fetched++; return jsonResponse({ responseData: { translatedText: persian } }); },
+    storage: memoryStorage(), cacheMaxBytes: 400, ...noTimers
+  });
+  for (const ch of ["a", "b", "c"]) await t.translateBatch([ch.repeat(50)]);
+  assert.equal(fetched, 3);
+  await t.translateBatch(["b".repeat(50), "c".repeat(50)]);
+  assert.equal(fetched, 3, "the two newest are cached");
+  await t.translateBatch(["a".repeat(50)]);
+  assert.equal(fetched, 4, "the oldest was evicted to stay under the byte cap");
+});
+
+test("does not cache a single translation larger than the whole size cap", async () => {
+  const storage = memoryStorage();
+  const net = fakeNetwork({ myMemory: mmOk, google: googleOk });
+  const t = createTranslator({ fetch: net.fetch, storage, cacheMaxBytes: 100, ...noTimers });
+  await t.translateBatch(["small"]);
+  await t.translateBatch(["x".repeat(200)]);
+  net.calls.length = 0;
+  await t.translateBatch(["small"]);
+  assert.deepEqual(net.calls, [], "the small entry was not pushed out by the oversized one");
+});
+
+test("drops the oldest entries of a saved cache that is larger than the cap", async () => {
+  const saved = Array.from({ length: 10 }, (_, i) => ["k" + i, "v" + i]); // 2+2+8 = 12 bytes each
+  const storage = memoryStorage({ translation_cache: saved });
+  const net = fakeNetwork({ myMemory: mmOk, google: googleOk });
+  const t = createTranslator({ fetch: net.fetch, storage, cacheMaxBytes: 12 * 3, ...noTimers });
+  await t.translateBatch(["k7", "k8", "k9"]);
+  assert.deepEqual(net.calls, []);
+  await t.translateBatch(["k6"]);
+  assert.deepEqual(net.calls.map(c => c.q), ["k6"]);
+});
+
+test("the default caps keep a full cache of long Persian translations under 10 MB", async () => {
+  const storage = memoryStorage();
+  const fa = "ترجمه ".repeat(300); // ~1,800 chars of Persian ≈ 3.3 KB in UTF-8
+  let n = 0;
+  let flush = null;
+  const t = createTranslator({
+    fetch: async () => jsonResponse({ responseData: { translatedText: fa + n } }),
+    storage, setTimer: (fn) => { flush = fn; return 1; }
+  });
+  const texts = Array.from({ length: 2500 }, () => "Long English source paragraph text ".repeat(12) + (n++));
+  for (let i = 0; i < texts.length; i += 50) await t.translateBatch(texts.slice(i, i + 50));
+  flush();
+  await new Promise(r => setImmediate(r));
+  const bytes = Buffer.byteLength(JSON.stringify(storage.data.translation_cache), "utf8");
+  assert.ok(bytes <= 4 * 1024 * 1024 + 1024, `persisted ${bytes} bytes`);
+  assert.ok(storage.data.translation_cache.length < 2000, "the size cap, not the count cap, applied");
+});

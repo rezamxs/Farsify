@@ -2,10 +2,38 @@
 // Translator module. Interface: createTranslator({ fetch, storage }).translateBatch(texts)
 //   -> Promise<(string|null)[]>, same order as `texts`; null = every service failed.
 // `storage` is anything shaped like chrome.storage.local ({ get(key), set(obj) } returning promises).
+// The cache is persisted as an array of [text, translation] pairs, oldest first, so the LRU
+// order survives a restart; the older { text: translation } object format is still read.
+// It is capped by entry count and by size (UTF-8 bytes) to stay well under storage.local's 10 MB.
 (function (root) {
   const MYMEMORY_MAX = 480;
   const GOOGLE_MAX = 4800;
   const CACHE_KEY = "translation_cache";
+  const ENTRY_OVERHEAD = 8; // ["",""], in the stored JSON
+
+  // اندازه‌ی تقریبی رشته در JSON ذخیره‌شده (بایت UTF-8)
+  function utf8Bytes(str) {
+    let n = 0;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; } // surrogate pair
+      else n += 3;
+    }
+    return n;
+  }
+
+  const entryBytes = (k, v) => utf8Bytes(k) + utf8Bytes(v) + ENTRY_OVERHEAD;
+
+  // قالب ذخیره‌شده → فهرست [متن، ترجمه] به ترتیب قدیمی‌ترین اول. قالب قدیمی (شیء) هم خوانده می‌شود.
+  function savedEntries(saved) {
+    let entries;
+    if (Array.isArray(saved)) entries = saved;
+    else if (saved && typeof saved === "object") entries = Object.entries(saved); // v1.2.0 و قبل
+    else return [];
+    return entries.filter(e => Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "string");
+  }
 
   // متن بلند را در مرز جمله یا فاصله به تکه‌هایی حداکثر به طول max می‌شکند (بدون حذف هیچ نویسه‌ای جز فاصله‌ی محل برش)
   function splitText(text, max) {
@@ -50,28 +78,41 @@
     fetch,
     storage,
     cacheMax = 2000,
+    cacheMaxBytes = 4 * 1024 * 1024, // well under the 10 MB storage.local quota
     concurrency = 6,
     persistDelayMs = 2000,
     setTimer = (fn, ms) => setTimeout(fn, ms)
   }) {
     const cache = new Map(); // متن اصلی → ترجمه (ترتیب درج = قدیمی‌ترین اول)
+    let cacheBytes = 0;
     let cacheLoaded = null;
     let persistTimer = null;
 
+    function cacheDelete(text) {
+      if (!cache.has(text)) return;
+      cacheBytes -= entryBytes(text, cache.get(text));
+      cache.delete(text);
+    }
+
+    function cacheAppend(text, translated) {
+      cacheDelete(text);
+      cache.set(text, translated);
+      cacheBytes += entryBytes(text, translated);
+    }
+
     function trimCache() {
-      while (cache.size > cacheMax) cache.delete(cache.keys().next().value);
+      while (cache.size > cacheMax || cacheBytes > cacheMaxBytes) {
+        cacheDelete(cache.keys().next().value);
+      }
     }
 
     function loadCache() {
       if (!cacheLoaded) {
         cacheLoaded = Promise.resolve().then(() => storage.get(CACHE_KEY)).then((st) => {
-          const saved = st && st[CACHE_KEY];
-          if (saved && typeof saved === "object") {
-            for (const [k, v] of Object.entries(saved)) {
-              if (!cache.has(k)) cache.set(k, v);
-            }
-            trimCache();
+          for (const [k, v] of savedEntries(st && st[CACHE_KEY])) {
+            if (!cache.has(k)) cacheAppend(k, v);
           }
+          trimCache();
         }).catch(() => {});
       }
       return cacheLoaded;
@@ -81,21 +122,22 @@
       if (persistTimer) return;
       persistTimer = setTimer(() => {
         persistTimer = null;
-        Promise.resolve().then(() => storage.set({ [CACHE_KEY]: Object.fromEntries(cache) })).catch(() => {});
+        Promise.resolve().then(() => storage.set({ [CACHE_KEY]: [...cache] })).catch(() => {});
       }, persistDelayMs);
     }
 
     function cacheGet(text) {
       if (!cache.has(text)) return undefined;
       const v = cache.get(text);
-      cache.delete(text); // جابه‌جایی به انتهای صف (LRU ساده)
+      cache.delete(text); // جابه‌جایی به انتهای صف (LRU ساده)؛ اندازه تغییر نمی‌کند
       cache.set(text, v);
       return v;
     }
 
     function cacheSet(text, translated) {
-      cache.delete(text);
-      cache.set(text, translated);
+      // متنی که به‌تنهایی از سقف حجم بزرگ‌تر است کش نمی‌شود (وگرنه بقیه‌ی کش را بیرون می‌ریخت)
+      if (entryBytes(text, translated) > cacheMaxBytes) return;
+      cacheAppend(text, translated);
       trimCache();
       persistCache();
     }
