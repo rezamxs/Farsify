@@ -1,18 +1,21 @@
 // فونت وزیرمتن + استایل فارسی
+// فونت داخل خود افزونه است (fonts/، مجوز OFL) و از CDN بارگذاری نمی‌شود؛
+// برای استفاده در صفحه در web_accessible_resources فهرست شده است.
 (function () {
   if (document.getElementById("fa-trans-font-style")) return;
+  const fontUrl = (file) => chrome.runtime.getURL("fonts/" + file);
   const style = document.createElement("style");
   style.id = "fa-trans-font-style";
   style.textContent = `
     @font-face {
       font-family: 'VazirmatnExt';
-      src: url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Regular.woff2') format('woff2');
+      src: url('${fontUrl("Vazirmatn-Regular.woff2")}') format('woff2');
       font-weight: 400;
       font-display: swap;
     }
     @font-face {
       font-family: 'VazirmatnExt';
-      src: url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/webfonts/Vazirmatn-Bold.woff2') format('woff2');
+      src: url('${fontUrl("Vazirmatn-Bold.woff2")}') format('woff2');
       font-weight: 700;
       font-display: swap;
     }
