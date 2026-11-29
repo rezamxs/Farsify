@@ -40,6 +40,8 @@ The release ZIPs are installed manually (developer mode / temporary add-on), as 
 
 Requires Firefox 115 or later. Firefox removes temporary add-ons when it restarts, so you need to load it again after each restart.
 
+On Firefox 115–126, the first time you turn translation on, Firefox asks to allow access to the two translation services (MyMemory and Google Translate). Translation needs this; if you decline, the switch turns back off.
+
 ### Usage
 
 Open a page, click the Farsify icon in the toolbar, and switch on **ترجمه‌ی این صفحه** ("translate this page"). Switch it off to restore the original text.
@@ -58,7 +60,7 @@ Builds two ZIPs into `dist/`: one for Chromium browsers, one for Firefox. Instal
 
 ### Privacy
 
-When translation is on, the text of the page is sent to the **MyMemory** translation API (and to **Google Translate** as a fallback) to be translated. Don't turn it on for pages with private or sensitive content. The Vazirmatn font files are loaded from the **jsDelivr** CDN, so that CDN sees a request from the page. Translations are cached locally in your browser; the extension collects nothing else and has no analytics.
+When translation is on, the text of the page is sent to the **MyMemory** translation API (and to **Google Translate** as a fallback) to be translated. Don't turn it on for pages with private or sensitive content. The Vazirmatn font is bundled inside the extension (SIL Open Font License, see `fonts/OFL.txt`), so no font request leaves your browser. Translations are cached locally in your browser; the extension collects nothing else and has no analytics.
 
 ### License
 
@@ -98,6 +100,8 @@ When translation is on, the text of the page is sent to the **MyMemory** transla
 
 به فایرفاکس ۱۱۵ یا جدیدتر نیاز دارد. فایرفاکس افزونه‌های موقت را با بسته شدن مرورگر حذف می‌کند، پس بعد از هر بار اجرای دوباره‌ی فایرفاکس باید دوباره آن را بارگذاری کنید.
 
+در فایرفاکس ۱۱۵ تا ۱۲۶، اولین بار که ترجمه را روشن می‌کنید، فایرفاکس برای دسترسی به دو سرویس ترجمه (MyMemory و Google Translate) اجازه می‌خواهد. ترجمه بدون این اجازه کار نمی‌کند و اگر رد کنید، کلید دوباره خاموش می‌شود.
+
 ### استفاده
 
 صفحه را باز کنید، روی آیکن Farsify در نوار ابزار بزنید و کلید **ترجمه‌ی این صفحه** را روشن کنید. با خاموش کردن کلید، متن اصلی برمی‌گردد.
@@ -116,7 +120,7 @@ python3 build.py
 
 ### حریم خصوصی
 
-وقتی ترجمه روشن است، متن صفحه برای ترجمه به سرویس **MyMemory** (و در صورت خطا به **Google Translate**) فرستاده می‌شود. برای صفحه‌هایی با اطلاعات خصوصی یا حساس ترجمه را روشن نکنید. فایل‌های فونت وزیرمتن از CDN سرویس **jsDelivr** بارگذاری می‌شوند، پس آن CDN یک درخواست از صفحه دریافت می‌کند. ترجمه‌ها فقط به صورت محلی در مرورگر شما کش می‌شوند؛ افزونه اطلاعات دیگری جمع‌آوری نمی‌کند و هیچ ابزار آماری ندارد.
+وقتی ترجمه روشن است، متن صفحه برای ترجمه به سرویس **MyMemory** (و در صورت خطا به **Google Translate**) فرستاده می‌شود. برای صفحه‌هایی با اطلاعات خصوصی یا حساس ترجمه را روشن نکنید. فونت وزیرمتن داخل خود افزونه است (مجوز SIL Open Font License، فایل `fonts/OFL.txt`) و برای آن هیچ درخواستی به بیرون فرستاده نمی‌شود. ترجمه‌ها فقط به صورت محلی در مرورگر شما کش می‌شوند؛ افزونه اطلاعات دیگری جمع‌آوری نمی‌کند و هیچ ابزار آماری ندارد.
 
 ### لایسنس
 
