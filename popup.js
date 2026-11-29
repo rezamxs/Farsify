@@ -6,18 +6,10 @@ async function getTab() {
   return tab;
 }
 
-(async () => {
-  const tab = await getTab();
-  chrome.runtime.sendMessage({ type: "GET_STATE", tabId: tab.id }, (res) => {
-    toggle.checked = !!(res && res.on);
-  });
-})();
-
 let clearTimer = null;
 
-toggle.addEventListener("change", async () => {
-  const tab = await getTab();
-  const on = toggle.checked;
+// روشن/خاموش کردن ترجمه در تب و نمایش نتیجه
+function apply(tab, on) {
   if (clearTimer) { clearTimeout(clearTimer); clearTimer = null; }
   status.textContent = on ? "در حال ترجمه…" : "";
   chrome.runtime.sendMessage({ type: "SET_STATE", tabId: tab.id, on }, (res) => {
@@ -27,4 +19,19 @@ toggle.addEventListener("change", async () => {
     status.textContent = failed ? "خطا در ترجمه" : "✓ ترجمه انجام شد";
     if (!failed) clearTimer = setTimeout(() => { status.textContent = ""; }, 2500);
   });
+}
+
+(async () => {
+  const tab = await getTab();
+  chrome.runtime.sendMessage({ type: "GET_STATE", tabId: tab.id }, (res) => {
+    const on = !!(res && res.on);
+    toggle.checked = on;
+    // باز کردن پاپ‌آپ دسترسی activeTab را برای همین تب برمی‌گرداند؛ اگر ترجمه روشن مانده ولی
+    // بعد از رفتن به سایت دیگر اعمال نشده، همین حالا دوباره اعمال می‌شود (تکرار آن بی‌ضرر است).
+    if (on && tab.url && /^https?:/i.test(tab.url)) apply(tab, true);
+  });
+})();
+
+toggle.addEventListener("change", async () => {
+  apply(await getTab(), toggle.checked);
 });
