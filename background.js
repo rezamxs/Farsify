@@ -1,6 +1,6 @@
 // پس‌زمینه: فقط سیم‌کشی رویدادهای مرورگر به ماژول‌های Translator و TabSession.
-// کروم (service worker) با importScripts بارگذاری می‌کند؛ فایرفاکس (background.scripts) هر سه فایل را از manifest می‌گیرد.
-if (typeof importScripts === "function") importScripts("translator.js", "tab-session.js");
+// کروم (service worker) با importScripts بارگذاری می‌کند؛ فایرفاکس (background.scripts) همه را از manifest می‌گیرد.
+if (typeof importScripts === "function") importScripts("page-style.js", "translator.js", "tab-session.js");
 
 const translator = FarsifyTranslator.createTranslator({
   fetch: (url, init) => fetch(url, init),
@@ -11,7 +11,8 @@ const translator = FarsifyTranslator.createTranslator({
 const tabSession = FarsifyTabSession.createTabSession({
   tabs: chrome.tabs,
   scripting: chrome.scripting,
-  session: chrome.storage.session
+  session: chrome.storage.session,
+  css: FarsifyPageStyle.pageCss((file) => chrome.runtime.getURL(file))
 });
 
 // بعد از رفتن به صفحه‌ی جدید یا رفرش، اگر ترجمه برای این تب روشن است دوباره اعمال شود

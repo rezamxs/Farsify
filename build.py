@@ -6,19 +6,19 @@ SRC = os.path.dirname(os.path.abspath(__file__))
 VERSION = json.load(open(os.path.join(SRC, "manifest.json")))["version"]
 DIST = os.path.join(SRC, "dist")
 
-FILES = ["content.js", "font.js", "translator.js", "tab-session.js", "background.js",
+FILES = ["content.js", "page-style.js", "translator.js", "tab-session.js", "background.js",
          "popup.html", "popup.js", "host-access.js", "icon.png",
          # فونت وزیرمتن داخل بسته (فقط وزن‌های ۴۰۰ و ۷۰۰ که استفاده می‌شوند) + مجوز OFL آن
          "fonts/Vazirmatn-Regular.woff2", "fonts/Vazirmatn-Bold.woff2", "fonts/OFL.txt"]
 
 # فایل‌هایی که background.js به آن‌ها نیاز دارد (کروم با importScripts، فایرفاکس از manifest)
-BACKGROUND_SCRIPTS = ["translator.js", "tab-session.js", "background.js"]
+BACKGROUND_SCRIPTS = ["page-style.js", "translator.js", "tab-session.js", "background.js"]
 
 def check_package(work, manifest):
     """هر فایلی که manifest یا importScripts به آن اشاره می‌کند باید در بسته باشد"""
     bg = manifest.get("background", {})
     refs = list(bg.get("scripts", [])) + ([bg["service_worker"]] if "service_worker" in bg else [])
-    refs += BACKGROUND_SCRIPTS + ["font.js", "content.js"]
+    refs += BACKGROUND_SCRIPTS + ["content.js"]
     popup = manifest["action"]["default_popup"]
     refs.append(popup)
     refs += re.findall(r'<script src="([^"]+)"', open(os.path.join(work, popup), encoding="utf-8").read())

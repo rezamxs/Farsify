@@ -25,6 +25,11 @@ function fakeBrowser({ translateResult = { ok: true, total: 3, translated: 3, fa
     }
   };
   const scripting = {
+    async insertCSS({ target, css }) {
+      const t = tabsState.get(target.tabId);
+      log.push(["css", target.tabId, css]);
+      if (!t || !t.access) throw new Error("Cannot access contents of the page. Extension manifest must request permission to access the respective host.");
+    },
     async executeScript({ target, files }) {
       const t = tabsState.get(target.tabId);
       log.push(["inject", target.tabId, files.join(",")]);
@@ -58,6 +63,25 @@ test("turning a tab on injects the scripts and reports the content script's resu
   assert.deepEqual(res, { ok: true, total: 3, translated: 3, failed: 0 });
   assert.equal(b.tab(1).translated, true);
   assert.deepEqual(await s.getState(1), { on: true });
+});
+
+test("injection inserts the page stylesheet with insertCSS, then the content script", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession({ ...b, css: "/* farsify */" });
+  await s.setOn(1, true);
+  assert.deepEqual(b.log.filter(l => l[0] !== "send"), [["css", 1, "/* farsify */"], ["inject", 1, "content.js"]]);
+});
+
+test("the stylesheet is inserted once per page, not again when turning on a second time", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  const s = createTabSession({ ...b, css: "x{}" });
+  await s.setOn(1, true);
+  await s.setOn(1, false);
+  await s.setOn(1, true);
+  assert.equal(b.log.filter(l => l[0] === "css").length, 1);
+  b.navigate(1, "https://example.com/b"); // a new document loses it
+  await s.onNavigated(1, "https://example.com/b");
+  assert.equal(b.log.filter(l => l[0] === "css").length, 2);
 });
 
 test("turning a tab on when the content script is already loaded does not inject again", async () => {
