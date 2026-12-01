@@ -190,9 +190,9 @@ test("does not overwrite a node the page changed while its translation was in fl
   d.resolve(["FA(Original)"]);
   const res = await pending;
   assert.equal(page.$("#a").textContent, "Changed by the page");
-  // Characterisation of current behaviour: the skipped node still counts toward `total`, so a
-  // run where every node was skipped this way reports ok:false (the popup shows an error).
-  assert.deepEqual(res, { ok: false, total: 1, translated: 0, failed: 0 });
+  // A node skipped this way was neither translated nor failed, so it does not count; before the
+  // fix it counted toward `total`, and a run where every node was skipped reported ok:false.
+  assert.deepEqual(res, { ok: true, total: 0, translated: 0, failed: 0 });
 });
 
 test("does not translate a node removed from the page while in flight", async () => {
@@ -203,8 +203,9 @@ test("does not translate a node removed from the page while in flight", async ()
   await settle();
   page.$("#a").remove();
   d.resolve(["FA(Gone soon)"]);
-  await pending;
+  const res = await pending;
   assert.equal(node.nodeValue, "Gone soon");
+  assert.deepEqual(res, { ok: true, total: 0, translated: 0, failed: 0 });
 });
 
 test("turning on twice translates each text once and the second answer covers both runs", async () => {

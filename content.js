@@ -80,11 +80,13 @@
       if (gen !== generation || !active) return; // در این فاصله خاموش شده
       const translations = (resp && resp.translations) || [];
       current.forEach((node, i) => {
+        // اگر صفحه در این فاصله نود را حذف کرده یا متنش را عوض کرده، دست نمی‌زنیم و آن را
+        // در آمار هم نمی‌شماریم (نه ترجمه شده و نه خطا بوده؛ متن تازه را observer می‌فرستد)
+        if (!node.isConnected || node.nodeValue.trim() !== texts[i]) return;
         stats.total++;
         const t = translations[i];
-        // اگر صفحه در این فاصله متن نود را عوض کرده، دست نمی‌زنیم
-        if (!t || !node.isConnected || node.nodeValue.trim() !== texts[i]) {
-          if (!t) stats.failed++;
+        if (!t) {
+          stats.failed++;
           return;
         }
         if (!originalTexts.has(node)) originalTexts.set(node, node.nodeValue);
