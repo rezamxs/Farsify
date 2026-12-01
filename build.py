@@ -4,8 +4,11 @@ import json, os, re, shutil, zipfile
 
 SRC = os.path.dirname(os.path.abspath(__file__))
 VERSION = json.load(open(os.path.join(SRC, "manifest.json")))["version"]
-DIST = os.path.join(SRC, "dist")
+# FARSIFY_DIST: پوشه‌ی خروجی دیگر (برای تست)
+DIST = os.environ.get("FARSIFY_DIST") or os.path.join(SRC, "dist")
 
+# فقط فایل‌هایی که افزونه هنگام اجرا لازم دارد (به‌علاوه‌ی مجوز فونت) داخل ZIP می‌روند؛
+# README، تست‌ها و ابزار توسعه نه. فهرست مجاز در tests/build.test.js بررسی می‌شود.
 FILES = ["content.js", "page-style.js", "translator.js", "tab-session.js", "messages.js", "background.js",
          "popup.html", "popup.js", "host-access.js", "icon.png",
          # فونت وزیرمتن داخل بسته (فقط وزن‌های ۴۰۰ و ۷۰۰ که استفاده می‌شوند) + مجوز OFL آن
@@ -30,7 +33,7 @@ def check_package(work, manifest):
     if missing:
         raise SystemExit(f"package {work} is missing: {missing}")
 
-def make(dest_name, manifest_mod, readme_name="README.md"):
+def make(dest_name, manifest_mod):
     work = os.path.join(DIST, dest_name.replace(".zip", ""))
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
@@ -41,7 +44,6 @@ def make(dest_name, manifest_mod, readme_name="README.md"):
     for fn in FILES:
         os.makedirs(os.path.dirname(os.path.join(work, fn)), exist_ok=True)
         shutil.copy(os.path.join(SRC, fn), os.path.join(work, fn))
-    shutil.copy(os.path.join(SRC, readme_name), os.path.join(work, "README.md"))
     check_package(work, manifest)
     out = os.path.join(DIST, dest_name)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
