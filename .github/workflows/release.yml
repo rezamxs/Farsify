@@ -14,6 +14,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check tag matches manifest version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('manifest.json'))['version'])")
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match manifest.json version $VERSION (expected tag v$VERSION)"
+            exit 1
+          fi
+          echo "Tag $TAG matches manifest.json version $VERSION"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dev dependencies (jsdom, tests only)
+        run: npm ci --no-audit --no-fund
+
+      # same checks as CI, including tests/build.test.js (each ZIP holds only the runtime allowlist)
+      - name: Unit tests
+        run: node --test tests/*.test.js
+
       - name: Build extension packages
         run: python3 build.py
 

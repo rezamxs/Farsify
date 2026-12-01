@@ -13,13 +13,21 @@
     ".material-icons", ".material-icons-outlined", ".material-icons-round",
     ".material-icons-sharp", ".material-icons-two-tone", '[class*="material-symbols"]'
   ].join(",");
+  // سقف‌ها با LIMITS در messages.js هماهنگ است؛ پس‌زمینه دسته‌ی بزرگ‌تر را رد می‌کند
   const BATCH_NODES = 12;
   const BATCH_CHARS = 1200;
+  const MAX_NODE_CHARS = 20000; // نود متنی بزرگ‌تر (بسیار نادر) ترجمه نمی‌شود
   const OBSERVE_DEBOUNCE_MS = 600;
+  // نودی که صفحه مدام بازنویسی می‌کند (ساعت، شمارنده، «۵ ثانیه پیش») بعد از این تعداد ترجمه رها می‌شود
+  // تا سهمیه‌ی سرویس ترجمه هر ۶۰۰ میلی‌ثانیه مصرف نشود
+  const MAX_TRANSLATIONS_PER_NODE = 8;
 
-  const originalTexts = new Map();     // node -> متن اصلی (Map قوی تا نودها بازیابی شوند)
+  // node -> متن اصلی. WeakMap است تا نودهایی که صفحه حذف می‌کند (SPA، اسکرول بی‌نهایت) در حافظه
+  // نمانند؛ برای بازگرداندن، نودها از روی عناصر [fa-trans-applied] داخل صفحه پیدا می‌شوند.
+  const originalTexts = new WeakMap();
   const translatedValue = new WeakMap(); // node -> مقداری که خودمان نوشتیم
   const inFlight = new WeakSet();       // نودهایی که درخواست ترجمه‌شان در جریان است
+  let timesTranslated = new WeakMap(); // node -> چند بار ترجمه شده (از آخرین روشن شدن)
 
   let active = false;
   let generation = 0; // با هر خاموش/روشن شدن زیاد می‌شود تا پاسخ‌های قدیمی اعمال نشوند
@@ -37,8 +45,10 @@
     if (SKIP_TAGS.has(parent.tagName)) return false;
     if (parent.closest(SKIP_SELECTOR)) return false;
     if (inFlight.has(node) || isAlreadyTranslated(node)) return false;
+    if ((timesTranslated.get(node) || 0) >= MAX_TRANSLATIONS_PER_NODE) return false;
     const t = node.nodeValue.trim();
     if (!t || !/[A-Za-z\u00C0-\u024F]/.test(t)) return false; // فقط متن دارای حروف لاتین
+    if (t.length > MAX_NODE_CHARS) return false;
     return true;
   }
 
@@ -61,7 +71,7 @@
   // ترجمه‌ی نودهای داده‌شده؛ خروجی: { total, translated, failed }
   async function translateNodes(nodes) {
     const gen = generation;
-    const stats = { total: 0, translated: 0, failed: 0 };
+    const stats = { total: 0, translated: 0, failed: 0, code: null };
     let batch = [];
     let batchChars = 0;
 
@@ -79,16 +89,28 @@
       }
       if (gen !== generation || !active) return; // در این فاصله خاموش شده
       const translations = (resp && resp.translations) || [];
+      // کد خطای پس‌زمینه (RATE_LIMITED، TIMEOUT، ...) برای متن‌هایی که ترجمه نشدند
+      const batchCode = !resp ? "NO_RESPONSE" : (resp.error || "TRANSLATION_FAILED");
       current.forEach((node, i) => {
+        // اگر صفحه در این فاصله نود را حذف کرده یا متنش را عوض کرده، دست نمی‌زنیم و آن را
+        // در آمار هم نمی‌شماریم (نه ترجمه شده و نه خطا بوده؛ متن تازه را observer می‌فرستد)
+        if (!node.isConnected || node.nodeValue.trim() !== texts[i]) return;
         stats.total++;
-        const t = translations[i];
-        // اگر صفحه در این فاصله متن نود را عوض کرده، دست نمی‌زنیم
-        if (!t || !node.isConnected || node.nodeValue.trim() !== texts[i]) {
-          if (!t) stats.failed++;
+        const raw = translations[i];
+        const t = typeof raw === "string" ? raw.trim() : "";
+        if (!t) {
+          stats.failed++;
+          if (!stats.code) stats.code = batchCode;
           return;
         }
-        if (!originalTexts.has(node)) originalTexts.set(node, node.nodeValue);
-        const value = " " + t + " ";
+        // متن فعلی نود همان متن صفحه است (فقط نودهایی که ترجمه‌ی ما را ندارند فرستاده می‌شوند)؛
+        // اگر صفحه بعد از ترجمه‌ی قبلی متن را عوض کرده باشد، متن تازه جایگزین نسخه‌ی قدیمی می‌شود
+        originalTexts.set(node, node.nodeValue);
+        timesTranslated.set(node, (timesTranslated.get(node) || 0) + 1);
+        // فاصله‌های ابتدا و انتهای متن اصلی (از جمله NBSP و خط جدید) دقیقاً حفظ می‌شوند تا مرز
+        // کلمه‌ها با عناصر درون‌خطی کناری (لینک، bold و ...) همان‌طور که در صفحه بود بماند
+        const [, lead, , trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.nodeValue);
+        const value = lead + t + trail;
         translatedValue.set(node, value);
         node.nodeValue = value;
         const p = node.parentElement;
@@ -156,17 +178,17 @@
   }
 
   function restoreAll() {
-    for (const [node, text] of originalTexts) {
-      // فقط نودهایی که هنوز ترجمه‌ی ما را دارند برمی‌گردند
-      if (node.isConnected && isAlreadyTranslated(node)) {
-        node.nodeValue = text;
-        translatedValue.delete(node);
-        const p = node.parentElement;
-        if (p) p.removeAttribute("fa-trans-applied");
+    document.querySelectorAll("[fa-trans-applied]").forEach((el) => {
+      for (const node of el.childNodes) {
+        // فقط نودهایی که هنوز ترجمه‌ی ما را دارند برمی‌گردند
+        if (node.nodeType === Node.TEXT_NODE && isAlreadyTranslated(node) && originalTexts.has(node)) {
+          node.nodeValue = originalTexts.get(node);
+          translatedValue.delete(node);
+          originalTexts.delete(node);
+        }
       }
-    }
-    originalTexts.clear();
-    document.querySelectorAll("[fa-trans-applied]").forEach(el => el.removeAttribute("fa-trans-applied"));
+      el.removeAttribute("fa-trans-applied");
+    });
     document.documentElement.removeAttribute("fa-trans");
   }
 
@@ -188,8 +210,9 @@
       return results.filter(Boolean).reduce((a, b) => ({
         total: a.total + b.total,
         translated: a.translated + b.translated,
-        failed: a.failed + b.failed
-      }), { total: 0, translated: 0, failed: 0 });
+        failed: a.failed + b.failed,
+        code: a.code || b.code
+      }), { total: 0, translated: 0, failed: 0, code: null });
     } finally {
       if (fullRun === run) fullRun = null;
     }
@@ -198,6 +221,7 @@
   function turnOff() {
     active = false;
     generation++;
+    timesTranslated = new WeakMap();
     stopObserver();
     restoreAll();
   }
@@ -208,10 +232,13 @@
       turnOn().then((stats) => {
         // اگر متنی برای ترجمه بود ولی هیچ‌کدام ترجمه نشد، یعنی خطا
         const ok = stats.total === 0 || stats.translated > 0;
-        sendResponse({ ok, ...stats });
+        const { code, ...counts } = stats;
+        // code فقط وقتی متنی ترجمه نشده: دلیل آن برای نمایش در پاپ‌آپ
+        sendResponse(stats.failed > 0 ? { ok, ...counts, code } : { ok, ...counts });
       }).catch((e) => {
         console.error(e);
-        sendResponse({ ok: false, error: String(e && e.message || e) });
+        // پس‌زمینه‌ی افزونه در دسترس نبود (مثلاً افزونه به‌روز یا دوباره بارگذاری شده)
+        sendResponse({ ok: false, code: "EXTENSION_ERROR", error: String(e && e.message || e) });
       });
       return true; // پاسخ async
     } else if (msg.type === "TRANSLATE_OFF") {
