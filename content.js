@@ -86,14 +86,18 @@
         // در آمار هم نمی‌شماریم (نه ترجمه شده و نه خطا بوده؛ متن تازه را observer می‌فرستد)
         if (!node.isConnected || node.nodeValue.trim() !== texts[i]) return;
         stats.total++;
-        const t = translations[i];
+        const raw = translations[i];
+        const t = typeof raw === "string" ? raw.trim() : "";
         if (!t) {
           stats.failed++;
           if (!stats.code) stats.code = batchCode;
           return;
         }
         if (!originalTexts.has(node)) originalTexts.set(node, node.nodeValue);
-        const value = " " + t + " ";
+        // فاصله‌های ابتدا و انتهای متن اصلی (از جمله NBSP و خط جدید) دقیقاً حفظ می‌شوند تا مرز
+        // کلمه‌ها با عناصر درون‌خطی کناری (لینک، bold و ...) همان‌طور که در صفحه بود بماند
+        const [, lead, , trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.nodeValue);
+        const value = lead + t + trail;
         translatedValue.set(node, value);
         node.nodeValue = value;
         const p = node.parentElement;

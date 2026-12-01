@@ -85,19 +85,57 @@ test("translates Latin text nodes and reports the counts", async () => {
   const page = loadPage(`<p id="a">Hello world</p><div><span id="b">Good morning</span></div>`);
   const res = await page.on();
   assert.deepEqual(res, { ok: true, total: 2, translated: 2, failed: 0 });
-  assert.equal(page.$("#a").textContent, " FA(Hello world) ");
-  assert.equal(page.$("#b").textContent, " FA(Good morning) ");
+  assert.equal(page.$("#a").textContent, "FA(Hello world)");
+  assert.equal(page.$("#b").textContent, "FA(Good morning)");
   assert.equal(page.document.documentElement.getAttribute("fa-trans"), "on");
   assert.ok(page.$("#a").hasAttribute("fa-trans-applied"));
   assert.ok(page.$("#b").hasAttribute("fa-trans-applied"));
   assert.deepEqual(page.batches, [["Hello world", "Good morning"]]);
 });
 
-test("sends trimmed text but keeps a space on each side of the translation", async () => {
+// Corrected expectation: this test used to lock in "FA(Hello)" (the whitespace replaced by one
+// space on each side), which glued or split words next to inline elements and dropped NBSPs.
+test("sends trimmed text and keeps the node's own leading and trailing whitespace exactly", async () => {
   const page = loadPage(`<p id="a">\n   Hello   \n</p>`);
   await page.on();
   assert.deepEqual(page.batches, [["Hello"]]);
-  assert.equal(page.$("#a").textContent, " FA(Hello) ");
+  assert.equal(page.$("#a").textContent, "\n   FA(Hello)   \n");
+});
+
+test("does not add spaces where the original had none (inline boundaries)", async () => {
+  const page = loadPage(`<p id="p">Click <a id="l">here</a>, then <b>go</b>!</p>`);
+  await page.on();
+  // text nodes: "Click ", "here", ", then ", "go"  ("!" has no Latin letters)
+  assert.equal(page.$("#p").innerHTML,
+    `FA(Click) <a id="l" fa-trans-applied="">FA(here)</a>FA(, then) <b fa-trans-applied="">FA(go)</b>!`);
+});
+
+test("keeps non-breaking spaces around the text", async () => {
+  const page = loadPage(`<p id="a">\u00a0Hello\u00a0</p>`);
+  await page.on();
+  assert.equal(page.$("#a").firstChild.nodeValue, "\u00a0FA(Hello)\u00a0");
+});
+
+test("whitespace the translation service adds around its answer is dropped", async () => {
+  const page = loadPage(`<p id="a">Hello</p>`, { translate: (texts) => texts.map(t => "  FA(" + t + ") \n") });
+  await page.on();
+  assert.equal(page.$("#a").textContent, "FA(Hello)");
+});
+
+test("an answer that is only whitespace counts as a failure", async () => {
+  const page = loadPage(`<p id="a">Hello</p>`, { translate: (texts) => texts.map(() => "   ") });
+  const res = await page.on();
+  assert.equal(page.$("#a").textContent, "Hello");
+  assert.equal(res.failed, 1);
+});
+
+test("turning off after a whitespace-preserving translation restores the exact original", async () => {
+  const html = `<p id="p">\n  Click <a>here</a>,\u00a0then <b>go</b>!  </p>`;
+  const page = loadPage(html);
+  const before = page.$("#p").innerHTML;
+  await page.on();
+  await page.off();
+  assert.equal(page.$("#p").innerHTML, before);
 });
 
 test("skips code, form fields, scripts, icon fonts and opted-out elements", async () => {
@@ -160,7 +198,7 @@ test("counts texts the background could not translate and leaves them unchanged"
   assert.deepEqual(res, { ok: true, total: 2, translated: 1, failed: 1, code: "TRANSLATION_FAILED" });
   assert.equal(page.$("#a").textContent, "One");
   assert.ok(!page.$("#a").hasAttribute("fa-trans-applied"));
-  assert.equal(page.$("#b").textContent, " FA(Two) ");
+  assert.equal(page.$("#b").textContent, "FA(Two)");
 });
 
 test("reports failure when there was text but none of it was translated", async () => {
@@ -238,7 +276,7 @@ test("turning on twice translates each text once and the second answer covers bo
   assert.equal(calls, 1, "the in-flight node is not sent again");
   assert.deepEqual(r1, { ok: true, total: 1, translated: 1, failed: 0 });
   assert.deepEqual(r2, { ok: true, total: 1, translated: 1, failed: 0 });
-  assert.equal(page.$("#a").textContent, " FA(Hello) ");
+  assert.equal(page.$("#a").textContent, "FA(Hello)");
 });
 
 test("turning on again after a full run does not re-send translated text", async () => {
@@ -285,7 +323,7 @@ test("can be turned on again after turning off", async () => {
   await page.on();
   await page.off();
   const res = await page.on();
-  assert.equal(page.$("#a").textContent, " FA(Hello) ");
+  assert.equal(page.$("#a").textContent, "FA(Hello)");
   assert.deepEqual(res, { ok: true, total: 1, translated: 1, failed: 0 });
   assert.equal(page.batches.length, 2);
 });
@@ -304,7 +342,7 @@ test("translates content added after turning on, once the debounce fires", async
   assert.equal(page.$("#late").textContent, "Second post", "nothing happens before the debounce");
   page.runTimers();
   await settle();
-  assert.equal(page.$("#late").textContent, " FA(Second post) ");
+  assert.equal(page.$("#late").textContent, "FA(Second post)");
   assert.deepEqual(page.batches, [["First"], ["Second post"]]);
 });
 
@@ -315,7 +353,7 @@ test("translates text the page rewrites in place", async () => {
   await settle();
   page.runTimers();
   await settle();
-  assert.equal(page.$("#a").textContent, " FA(Loaded content) ");
+  assert.equal(page.$("#a").textContent, "FA(Loaded content)");
 });
 
 test("its own writes do not trigger another round of translation", async () => {
