@@ -96,7 +96,9 @@
           if (!stats.code) stats.code = batchCode;
           return;
         }
-        if (!originalTexts.has(node)) originalTexts.set(node, node.nodeValue);
+        // متن فعلی نود همان متن صفحه است (فقط نودهایی که ترجمه‌ی ما را ندارند فرستاده می‌شوند)؛
+        // اگر صفحه بعد از ترجمه‌ی قبلی متن را عوض کرده باشد، متن تازه جایگزین نسخه‌ی قدیمی می‌شود
+        originalTexts.set(node, node.nodeValue);
         // فاصله‌های ابتدا و انتهای متن اصلی (از جمله NBSP و خط جدید) دقیقاً حفظ می‌شوند تا مرز
         // کلمه‌ها با عناصر درون‌خطی کناری (لینک، bold و ...) همان‌طور که در صفحه بود بماند
         const [, lead, , trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.nodeValue);

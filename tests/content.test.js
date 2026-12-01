@@ -413,3 +413,15 @@ test("does not send a single text node longer than the background accepts", asyn
   assert.deepEqual(page.batches, [["Small"]]);
   assert.ok(page.$("#big").textContent.startsWith("word word"));
 });
+
+test("turning off after the page rewrote a translated node restores the page's latest text", async () => {
+  const page = loadPage(`<p id="a">Loading</p>`);
+  await page.on();
+  page.$("#a").firstChild.nodeValue = "Loaded content"; // the page replaces our translation
+  await settle();
+  page.runTimers();
+  await settle();
+  assert.equal(page.$("#a").textContent, "FA(Loaded content)");
+  await page.off();
+  assert.equal(page.$("#a").textContent, "Loaded content", "not the stale first text");
+});
