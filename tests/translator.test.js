@@ -386,3 +386,37 @@ test("translateBatch still returns the plain array", async () => {
   const t = createTranslator({ fetch: net.fetch, storage: memoryStorage(), ...noTimers });
   assert.deepEqual(await t.translateBatch(["a", "b"]), ["fa:a", "fa:b"]);
 });
+
+// ---- concurrent identical texts ------------------------------------------------------
+test("identical texts requested at the same time are fetched once", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const calls = [];
+  const fetch = async (url) => {
+    const q = new URL(url).searchParams.get("q");
+    calls.push(q);
+    await gate;
+    return jsonResponse(mmOk(q));
+  };
+  const t = createTranslator({ fetch, storage: memoryStorage(), ...noTimers });
+  // the same text inside one batch, and in two batches from two tabs at once
+  const a = t.translateBatch(["Menu", "Menu", "Home"]);
+  const b = t.translateBatch(["Menu", "Home"]);
+  await new Promise(r => setImmediate(r));
+  release();
+  assert.deepEqual(await a, ["fa:Menu", "fa:Menu", "fa:Home"]);
+  assert.deepEqual(await b, ["fa:Menu", "fa:Home"]);
+  assert.deepEqual(calls.sort(), ["Home", "Menu"]);
+});
+
+test("a failed in-flight request is shared, then retried by the next call", async () => {
+  let n = 0;
+  const fetch = async () => { n++; throw new TypeError("Failed to fetch"); };
+  const t = createTranslator({ fetch, storage: memoryStorage(), ...noTimers });
+  const [x, y] = await Promise.all([t.translateBatchDetailed(["Hi"]), t.translateBatchDetailed(["Hi"])]);
+  assert.deepEqual(x, { translations: [null], error: "NETWORK_ERROR" });
+  assert.deepEqual(y, x);
+  assert.equal(n, 2, "MyMemory + Google once, shared by both callers");
+  await t.translateBatch(["Hi"]);
+  assert.equal(n, 4, "not stuck: a later call tries again");
+});

@@ -240,13 +240,21 @@
       return t != null ? { text: t, error: null } : { text: null, error: worstError(errors) || "SERVICE_ERROR" };
     }
 
+    const inFlight = new Map(); // متن → Promise ترجمه‌ی در جریان (درخواست تکراری هم‌زمان فرستاده نمی‌شود)
+
     async function translateOne(text) {
       await loadCache();
       const hit = cacheGet(text);
       if (hit !== undefined) return { text: hit, error: null };
-      const r = await translateUncached(text);
-      if (r.text != null) cacheSet(text, r.text);
-      return r;
+      let pending = inFlight.get(text);
+      if (!pending) {
+        pending = translateUncached(text).then((r) => {
+          if (r.text != null) cacheSet(text, r.text);
+          return r;
+        }).finally(() => inFlight.delete(text));
+        inFlight.set(text, pending);
+      }
+      return pending;
     }
 
     // → { translations: (string|null)[], error: کد خطا یا null }
