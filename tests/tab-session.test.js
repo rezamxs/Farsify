@@ -7,7 +7,7 @@ const { createTabSession } = require("../tab-session.js");
 
 // Fake browser: each tab has a URL, whether we hold access to it, and whether
 // the content script is currently loaded in the page.
-function fakeBrowser() {
+function fakeBrowser({ translateResult = { ok: true, total: 3, translated: 3, failed: 0 } } = {}) {
   const tabsState = new Map();
   const store = {};
   const log = [];
@@ -16,7 +16,11 @@ function fakeBrowser() {
       const t = tabsState.get(tabId);
       log.push(["send", tabId, msg.type]);
       if (!t || !t.scriptLoaded) throw new Error("Could not establish connection. Receiving end does not exist.");
-      if (msg.type === "TRANSLATE_ON") { t.translated = true; return { ok: true, total: 3, translated: 3, failed: 0 }; }
+      if (msg.type === "TRANSLATE_ON") {
+        const r = typeof translateResult === "function" ? await translateResult() : translateResult;
+        t.translated = !!(r && r.ok);
+        return r;
+      }
       if (msg.type === "TRANSLATE_OFF") { t.translated = false; return { ok: true }; }
     }
   };
@@ -80,6 +84,47 @@ test("a failure to reach the page is reported, not thrown", async () => {
   const res = await s.setOn(1, true);
   assert.equal(res.ok, false);
   assert.match(res.error, /Cannot access/);
+});
+
+test("a tab whose page cannot be reached is not left marked on", async () => {
+  const b = fakeBrowser(); b.open(1, "https://chrome.google.com/webstore", { access: false });
+  const s = createTabSession(b);
+  assert.equal((await s.setOn(1, true)).ok, false);
+  assert.deepEqual(await s.getState(1), { on: false });
+  assert.deepEqual(b.store, {});
+});
+
+test("a tab where every translation failed is not left marked on", async () => {
+  const b = fakeBrowser({ translateResult: { ok: false, total: 2, translated: 0, failed: 2 } });
+  b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  assert.equal((await s.setOn(1, true)).ok, false);
+  assert.deepEqual(await s.getState(1), { on: false });
+});
+
+test("a tab whose content script gives no answer is not left marked on", async () => {
+  const b = fakeBrowser({ translateResult: () => undefined }); b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  assert.deepEqual(await s.setOn(1, true), { ok: false, error: "no response" });
+  assert.deepEqual(await s.getState(1), { on: false });
+});
+
+test("a failed attempt does not clear the state of a newer attempt that started meanwhile", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let n = 0;
+  const b = fakeBrowser({
+    translateResult: async () => (++n === 1 ? gate.then(() => ({ ok: false, total: 1, translated: 0, failed: 1 }))
+      : { ok: true, total: 1, translated: 1, failed: 0 })
+  });
+  b.open(1, "https://example.com/a");
+  const s = createTabSession(b);
+  const first = s.setOn(1, true);
+  await new Promise(r => setImmediate(r));
+  assert.equal((await s.setOn(1, true)).ok, true);
+  release();
+  assert.equal((await first).ok, false);
+  assert.deepEqual(await s.getState(1), { on: true });
 });
 
 test("re-applies translation after a same-site navigation", async () => {
