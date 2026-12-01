@@ -256,3 +256,79 @@ test("the default caps keep a full cache of long Persian translations under 10 M
   assert.ok(bytes <= 4 * 1024 * 1024 + 1024, `persisted ${bytes} bytes`);
   assert.ok(storage.data.translation_cache.length < 2000, "the size cap, not the count cap, applied");
 });
+
+// ---- HTTP errors and timeouts ----------------------------------------------------
+function httpResponse(status, body) {
+  return { ok: status >= 200 && status < 300, status, json: async () => body };
+}
+
+test("an HTTP error from MyMemory is not read as a translation; Google is tried next", async () => {
+  for (const status of [429, 403, 500, 503]) {
+    const calls = [];
+    const fetch = async (url) => {
+      const u = new URL(url);
+      calls.push(u.hostname);
+      // an error page whose body happens to look like a translation must still be ignored
+      if (u.hostname === "api.mymemory.translated.net") return httpResponse(status, { responseData: { translatedText: "error page" } });
+      return jsonResponse(googleOk(u.searchParams.get("q")));
+    };
+    const t = createTranslator({ fetch, storage: memoryStorage(), ...noTimers });
+    assert.deepEqual(await t.translateBatch(["Hello"]), ["g:Hello"], "status " + status);
+    assert.deepEqual(calls, ["api.mymemory.translated.net", "translate.googleapis.com"]);
+  }
+});
+
+test("an HTTP error from both services gives null and caches nothing", async () => {
+  let n = 0;
+  const fetch = async (url) => { n++; return httpResponse(503, [[["bogus", "Hello"]]]); };
+  const t = createTranslator({ fetch, storage: memoryStorage(), ...noTimers });
+  assert.deepEqual(await t.translateBatch(["Hello"]), [null]);
+  assert.deepEqual(await t.translateBatch(["Hello"]), [null]);
+  assert.equal(n, 4, "the failure was not cached");
+});
+
+test("a request that does not answer in time is aborted and the next service is tried", async () => {
+  const signals = [];
+  const fetch = (url, init) => {
+    const u = new URL(url);
+    if (u.hostname === "api.mymemory.translated.net") {
+      signals.push(init && init.signal);
+      return new Promise((resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+      });
+    }
+    return Promise.resolve(jsonResponse(googleOk(u.searchParams.get("q"))));
+  };
+  const t = createTranslator({ fetch, storage: memoryStorage(), timeoutMs: 30, ...noTimers });
+  const started = Date.now();
+  assert.deepEqual(await t.translateBatch(["Hello"]), ["g:Hello"]);
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0].aborted, true, "the hung request was aborted");
+});
+
+test("a fetch that ignores the abort signal still times out", async () => {
+  const fetch = () => new Promise(() => {}); // never settles
+  const t = createTranslator({ fetch, storage: memoryStorage(), timeoutMs: 20, ...noTimers });
+  assert.deepEqual(await t.translateBatch(["Hello"]), [null]);
+});
+
+test("a response body that never finishes still times out", async () => {
+  const fetch = async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) });
+  const t = createTranslator({ fetch, storage: memoryStorage(), timeoutMs: 20, ...noTimers });
+  assert.deepEqual(await t.translateBatch(["Hello"]), [null]);
+});
+
+test("each request gets the 12-second default timeout", async () => {
+  const delays = [];
+  const realSetTimeout = global.setTimeout;
+  global.setTimeout = (fn, ms) => { delays.push(ms); return realSetTimeout(fn, 0x7fffffff); };
+  try {
+    const net = fakeNetwork({ myMemory: mmOk, google: googleOk });
+    const t = createTranslator({ fetch: net.fetch, storage: memoryStorage(), ...noTimers });
+    await t.translateBatch(["Hello"]);
+  } finally {
+    global.setTimeout = realSetTimeout;
+  }
+  assert.deepEqual(delays, [12000]);
+});

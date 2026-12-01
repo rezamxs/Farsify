@@ -54,23 +54,68 @@
     return chunks;
   }
 
-  async function myMemory(fetch, text) {
+  const REQUEST_TIMEOUT_MS = 12000;
+
+  // خطای سرویس با کد قابل نمایش (TIMEOUT، RATE_LIMITED، SERVICE_ERROR، NETWORK_ERROR، BAD_RESPONSE)
+  function serviceError(code, message) {
+    const e = new Error(message || code);
+    e.code = code;
+    return e;
+  }
+
+  // یک درخواست GET با سقف زمانی: هم fetch و هم خواندن بدنه محدود به timeoutMs است و درخواست
+  // با AbortController لغو می‌شود. پاسخ غیر 2xx (429، 403، 5xx) پیش از res.json() رد می‌شود.
+  async function getJson(fetch, url, timeoutMs) {
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    let timer;
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        if (ctrl) ctrl.abort();
+        reject(serviceError("TIMEOUT", `no answer within ${timeoutMs} ms`));
+      }, timeoutMs);
+    });
+    try {
+      let res;
+      try {
+        res = await Promise.race([fetch(url, ctrl ? { signal: ctrl.signal } : undefined), expired]);
+      } catch (e) {
+        if (e && e.code) throw e;
+        if (e && e.name === "AbortError") throw serviceError("TIMEOUT", e.message);
+        throw serviceError("NETWORK_ERROR", String((e && e.message) || e)); // DNS، CORS، قطع اتصال
+      }
+      if (!res || !res.ok) {
+        const status = res ? res.status : 0;
+        throw serviceError(status === 429 ? "RATE_LIMITED" : "SERVICE_ERROR", "HTTP " + status);
+      }
+      try {
+        return await Promise.race([res.json(), expired]);
+      } catch (e) {
+        if (e && e.code) throw e;
+        throw serviceError("BAD_RESPONSE", String((e && e.message) || e));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function myMemory(fetch, text, timeoutMs) {
     const q = encodeURIComponent(text);
     const url = `https://api.mymemory.translated.net/get?q=${q}&langpair=en|fa`;
-    const res = await fetch(url);
-    const data = await res.json();
+    const data = await getJson(fetch, url, timeoutMs);
     const t = data && data.responseData && data.responseData.translatedText;
-    if (!t || /MYMEMORY WARNING|INVALID/i.test(t)) throw new Error("bad");
+    // MyMemory سهمیه‌ی تمام‌شده را با HTTP 200 و یک «WARNING» در متن ترجمه برمی‌گرداند
+    if (typeof t === "string" && /MYMEMORY WARNING/i.test(t)) throw serviceError("RATE_LIMITED", t);
+    if (!t || typeof t !== "string" || /INVALID/i.test(t)) throw serviceError("BAD_RESPONSE", "MyMemory: no translation");
     return t;
   }
 
-  async function google(fetch, text) {
+  async function google(fetch, text, timeoutMs) {
     const url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fa&dt=t&q=" +
       encodeURIComponent(text);
-    const res = await fetch(url);
-    const data = await res.json();
-    const joined = (data[0] || []).map(s => s[0]).join("");
-    if (!joined) throw new Error("bad");
+    const data = await getJson(fetch, url, timeoutMs);
+    const parts = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : [];
+    const joined = parts.map(s => (Array.isArray(s) && typeof s[0] === "string" ? s[0] : "")).join("");
+    if (!joined) throw serviceError("BAD_RESPONSE", "Google: no translation");
     return joined;
   }
 
@@ -81,6 +126,7 @@
     cacheMaxBytes = 4 * 1024 * 1024, // well under the 10 MB storage.local quota
     concurrency = 6,
     persistDelayMs = 2000,
+    timeoutMs = REQUEST_TIMEOUT_MS, // برای هر درخواست
     setTimer = (fn, ms) => setTimeout(fn, ms)
   }) {
     const cache = new Map(); // متن اصلی → ترجمه (ترتیب درج = قدیمی‌ترین اول)
@@ -159,14 +205,14 @@
 
     async function translateUncached(text) {
       if (text.length <= MYMEMORY_MAX) {
-        const t = await tryOr(() => myMemory(fetch, text));
-        return t != null ? t : tryOr(() => google(fetch, text));
+        const t = await tryOr(() => myMemory(fetch, text, timeoutMs));
+        return t != null ? t : tryOr(() => google(fetch, text, timeoutMs));
       }
       // بلندتر از حد MyMemory: Google با تکه‌های ≤4800، و در صورت خطا MyMemory با تکه‌های ≤480
       return translatePieces(splitText(text, GOOGLE_MAX), async (chunk) => {
-        const t = await tryOr(() => google(fetch, chunk));
+        const t = await tryOr(() => google(fetch, chunk, timeoutMs));
         if (t != null) return t;
-        return translatePieces(splitText(chunk, MYMEMORY_MAX), (small) => tryOr(() => myMemory(fetch, small)));
+        return translatePieces(splitText(chunk, MYMEMORY_MAX), (small) => tryOr(() => myMemory(fetch, small, timeoutMs)));
       });
     }
 

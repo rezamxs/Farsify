@@ -3,7 +3,7 @@
 if (typeof importScripts === "function") importScripts("translator.js", "tab-session.js");
 
 const translator = FarsifyTranslator.createTranslator({
-  fetch: (url) => fetch(url),
+  fetch: (url, init) => fetch(url, init),
   storage: chrome.storage.local
 });
 
