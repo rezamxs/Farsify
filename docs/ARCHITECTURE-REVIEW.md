@@ -78,6 +78,44 @@ Ranking weighs value (bugs prevented, locality, test leverage) against risk.
 | 7 | Cache persisted as `[[text, translation], …]` oldest-first (LRU order survives restarts, number-like keys included); capped at 2,000 entries **and** 4 MB (UTF-8 bytes); an entry bigger than the cap is not cached; old `{text: translation}` format is read and rewritten on next save; corrupt data ignored. | `translator.js`, `tests/translator.test.js` | 10 new tests |
 | 8 | Release fails unless the pushed tag equals `v` + `manifest.json` version. | `.github/workflows/release.yml` | checked by hand |
 
+## External review follow-up (December 2026, branch `improve/followups-2026-11`)
+
+An external reviewer reported eight problems; each was verified in the code before fixing, and
+every fix landed in its own commit with a test that fails without it. Line numbers refer to
+`b940f75` (the branch head before these fixes).
+
+| # | Where (at `b940f75`) | Problem | Fix | Commit |
+|---|---|---|---|---|
+| R1 | `tab-session.js:42` | "on" stored before inject + translate and never cleared, so a restricted page, failed injection or all-services-down left the tab "on". | Flag removed when the result is not `ok:true` (unless a newer on/off started). | `926cf2d` |
+| R2 | `translator.js:60-61, 70-71` | `res.json()` without `res.ok` (429/403/5xx bodies parsed as translations); no timeout. | `getJson()`: `AbortController` + 12 s timer over fetch **and** body, non-2xx rejected with a code. | `6cbce16` |
+| R3 | `popup.js:31` | Only "خطا در ترجمه". | Codes (`PAGE_ACCESS_DENIED`, `OFFLINE`, `RATE_LIMITED`, `TIMEOUT`, `NETWORK_ERROR`, `SERVICE_ERROR`, `BAD_RESPONSE`, `NO_RESPONSE`, `EXTENSION_ERROR`) from translator → background → content → tab-session → popup; Persian message per code; partial-success count. | `c22b04e` |
+| R4 | `content.js:91` (+ test `tests/content.test.js:95`) | `" " + t + " "` replaced the node's whitespace: NBSP/newlines lost, spaces added at inline boundaries. The test locked this in. | Original leading/trailing whitespace kept exactly; test corrected to the right expectation. | `46009dd` |
+| R5 | `font.js:7, 33` | `<style>` appended to the page; can be blocked by a strict CSP `style-src` (notably Firefox). | `page-style.js` + `scripting.insertCSS({ css })` from the background (Chrome + Firefox MV3, no new permission). `font.js` removed. Remaining: CSP `font-src` can still block the font file (falls back to Tahoma, still RTL). | `4cf2cba` |
+| R6 | `background.js:32` | Any `TRANSLATE_BATCH` accepted: no sender/tab, type, count or size check; every message type kept the channel open. | `messages.js`: sender is this extension in a tab; 1–12 non-empty strings, ≤ 20,000 each, ≤ 24,000 total, else `INVALID_REQUEST`; `GET/SET_STATE` only from the popup; unknown → `false`. Content skips nodes > 20,000 chars so its batches always fit. | `f894efa` |
+| R7 | `translator.js:173` | No in-flight dedup: identical concurrent texts fetched several times. | `Map<text, Promise>` shared by concurrent callers, dropped on settle. | `3929a7a` |
+| R8 | `build.py:44` | README copied into each ZIP. | ZIPs hold only runtime files + fonts and their OFL licence; `tests/build.test.js` asserts the exact allowlist; `release.yml` runs the tests before publishing. | `e936593` |
+
+Found in the follow-up's own review:
+
+| # | Where (at `b940f75`) | Problem | Fix | Commit |
+|---|---|---|---|---|
+| O1 | `content.js:83-86` | A node skipped because the page changed it mid-flight counted toward `total`; if all were skipped the run reported `ok:false` (and with R1 would switch the tab off). Previously pinned by a characterisation test. | Skipped nodes are not counted. | `6884627` |
+| O2 | `content.js:90` | Original text recorded only on the first translation; after the page rewrote a translated node and it was re-translated, turning off restored the stale first text. | Original recorded on every translation. | `7866880` |
+| O3 | `content.js:20` | `originalTexts` was a strong `Map`: every node the page removed (feeds, SPAs, YouTube) stayed in memory while translation was on. | `WeakMap`; restore walks `[fa-trans-applied]` elements. | `bdab6d2` |
+| O4 | `content.js:138` | A node the page rewrites continuously (clock, "N seconds ago") was re-sent every ~600 ms, draining the free quota. Not an infinite loop: our own writes are ignored. | At most 8 translations per node per "on" session. | `06e34c5` |
+
+Checked in that review and not a problem: no `innerHTML`, `eval`, `insertAdjacentHTML` or
+`new Function` anywhere; translations are written with `nodeValue` only, the popup with
+`textContent`. The MutationObserver ignores its own writes (`isAlreadyTranslated`) and is
+disconnected before restoring, so restoring does not trigger it. Turning off restores every node
+that still shows our translation and removes all markers.
+
+Remaining limitations: CSP `font-src` can block the bundled font (RTL still applies); text in
+iframes and shadow DOM is not translated; translated nodes moved by the page under a parent that
+was never marked are not restored on turn-off; the web-accessible fonts let a site detect that
+Farsify is installed (Chrome's `use_dynamic_url` could reduce this; not changed here); Firefox
+115–126 needs the host-permission prompt; both translation services are free endpoints with quotas.
+
 ## Checked and not an issue
 - **Stale `deno.yml` on `main`:** not present. It was added in `cccb806` and removed in `2261eef`; `main` has only `ci.yml` and `release.yml`.
 - **`<all_urls>` removal:** confirmed removed; translation still works on the current tab through `activeTab` + `scripting`. The cross-site navigation gap is handled by candidate 2 (re-apply when the popup is opened).
