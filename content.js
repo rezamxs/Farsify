@@ -19,7 +19,9 @@
   const MAX_NODE_CHARS = 20000; // نود متنی بزرگ‌تر (بسیار نادر) ترجمه نمی‌شود
   const OBSERVE_DEBOUNCE_MS = 600;
 
-  const originalTexts = new Map();     // node -> متن اصلی (Map قوی تا نودها بازیابی شوند)
+  // node -> متن اصلی. WeakMap است تا نودهایی که صفحه حذف می‌کند (SPA، اسکرول بی‌نهایت) در حافظه
+  // نمانند؛ برای بازگرداندن، نودها از روی عناصر [fa-trans-applied] داخل صفحه پیدا می‌شوند.
+  const originalTexts = new WeakMap();
   const translatedValue = new WeakMap(); // node -> مقداری که خودمان نوشتیم
   const inFlight = new WeakSet();       // نودهایی که درخواست ترجمه‌شان در جریان است
 
@@ -170,17 +172,17 @@
   }
 
   function restoreAll() {
-    for (const [node, text] of originalTexts) {
-      // فقط نودهایی که هنوز ترجمه‌ی ما را دارند برمی‌گردند
-      if (node.isConnected && isAlreadyTranslated(node)) {
-        node.nodeValue = text;
-        translatedValue.delete(node);
-        const p = node.parentElement;
-        if (p) p.removeAttribute("fa-trans-applied");
+    document.querySelectorAll("[fa-trans-applied]").forEach((el) => {
+      for (const node of el.childNodes) {
+        // فقط نودهایی که هنوز ترجمه‌ی ما را دارند برمی‌گردند
+        if (node.nodeType === Node.TEXT_NODE && isAlreadyTranslated(node) && originalTexts.has(node)) {
+          node.nodeValue = originalTexts.get(node);
+          translatedValue.delete(node);
+          originalTexts.delete(node);
+        }
       }
-    }
-    originalTexts.clear();
-    document.querySelectorAll("[fa-trans-applied]").forEach(el => el.removeAttribute("fa-trans-applied"));
+      el.removeAttribute("fa-trans-applied");
+    });
     document.documentElement.removeAttribute("fa-trans");
   }
 

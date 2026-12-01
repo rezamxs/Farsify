@@ -425,3 +425,26 @@ test("turning off after the page rewrote a translated node restores the page's l
   await page.off();
   assert.equal(page.$("#a").textContent, "Loaded content", "not the stale first text");
 });
+
+test("restores a translated node the page detached and attached again", async () => {
+  const page = loadPage(`<ul id="list"><li id="a">First item</li></ul><div id="stash"></div>`);
+  await page.on();
+  const li = page.$("#a");
+  li.remove();                     // e.g. a virtualised list recycling rows
+  page.$("#stash").appendChild(li);
+  await settle();
+  page.runTimers();
+  await settle();
+  await page.off();
+  assert.equal(li.textContent, "First item");
+  assert.equal(page.batches.length, 1, "re-attaching our translated node does not re-send it");
+});
+
+
+test("does not keep a strong Map/Set of page nodes (removed nodes must be collectable)", () => {
+  // jsdom keeps removed nodes alive itself, so this is checked on the source instead of with gc():
+  // the only node collections that live as long as the page are WeakMap/WeakSet.
+  const decls = [...CONTENT_SRC.matchAll(/const (\w+) = new (Map|Set|WeakMap|WeakSet)\(/g)].map(m => [m[1], m[2]]);
+  assert.deepEqual(decls.filter(([name, kind]) => (kind === "Map" || kind === "Set") && name !== "SKIP_TAGS"), [["pendingRoots", "Set"]],
+    "only pendingRoots, which is cleared on every debounce and on turn-off, may hold nodes strongly");
+});
