@@ -448,3 +448,19 @@ test("does not keep a strong Map/Set of page nodes (removed nodes must be collec
   assert.deepEqual(decls.filter(([name, kind]) => (kind === "Map" || kind === "Set") && name !== "SKIP_TAGS"), [["pendingRoots", "Set"]],
     "only pendingRoots, which is cleared on every debounce and on turn-off, may hold nodes strongly");
 });
+
+test("stops re-translating a node the page keeps rewriting (clock, counter), until turned on again", async () => {
+  const page = loadPage(`<p id="a">Updated 0 seconds ago</p>`);
+  await page.on();
+  for (let i = 1; i <= 12; i++) {
+    page.$("#a").firstChild.nodeValue = `Updated ${i} seconds ago`;
+    await settle();
+    page.runTimers();
+    await settle();
+  }
+  assert.equal(page.batches.length, 8, "8 translations per node, then it is left as the page writes it");
+  assert.equal(page.$("#a").textContent, "Updated 12 seconds ago");
+  await page.off();
+  await page.on();
+  assert.equal(page.batches.length, 9, "turning on again starts a fresh allowance");
+});

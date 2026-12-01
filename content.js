@@ -18,12 +18,16 @@
   const BATCH_CHARS = 1200;
   const MAX_NODE_CHARS = 20000; // نود متنی بزرگ‌تر (بسیار نادر) ترجمه نمی‌شود
   const OBSERVE_DEBOUNCE_MS = 600;
+  // نودی که صفحه مدام بازنویسی می‌کند (ساعت، شمارنده، «۵ ثانیه پیش») بعد از این تعداد ترجمه رها می‌شود
+  // تا سهمیه‌ی سرویس ترجمه هر ۶۰۰ میلی‌ثانیه مصرف نشود
+  const MAX_TRANSLATIONS_PER_NODE = 8;
 
   // node -> متن اصلی. WeakMap است تا نودهایی که صفحه حذف می‌کند (SPA، اسکرول بی‌نهایت) در حافظه
   // نمانند؛ برای بازگرداندن، نودها از روی عناصر [fa-trans-applied] داخل صفحه پیدا می‌شوند.
   const originalTexts = new WeakMap();
   const translatedValue = new WeakMap(); // node -> مقداری که خودمان نوشتیم
   const inFlight = new WeakSet();       // نودهایی که درخواست ترجمه‌شان در جریان است
+  let timesTranslated = new WeakMap(); // node -> چند بار ترجمه شده (از آخرین روشن شدن)
 
   let active = false;
   let generation = 0; // با هر خاموش/روشن شدن زیاد می‌شود تا پاسخ‌های قدیمی اعمال نشوند
@@ -41,6 +45,7 @@
     if (SKIP_TAGS.has(parent.tagName)) return false;
     if (parent.closest(SKIP_SELECTOR)) return false;
     if (inFlight.has(node) || isAlreadyTranslated(node)) return false;
+    if ((timesTranslated.get(node) || 0) >= MAX_TRANSLATIONS_PER_NODE) return false;
     const t = node.nodeValue.trim();
     if (!t || !/[A-Za-z\u00C0-\u024F]/.test(t)) return false; // فقط متن دارای حروف لاتین
     if (t.length > MAX_NODE_CHARS) return false;
@@ -101,6 +106,7 @@
         // متن فعلی نود همان متن صفحه است (فقط نودهایی که ترجمه‌ی ما را ندارند فرستاده می‌شوند)؛
         // اگر صفحه بعد از ترجمه‌ی قبلی متن را عوض کرده باشد، متن تازه جایگزین نسخه‌ی قدیمی می‌شود
         originalTexts.set(node, node.nodeValue);
+        timesTranslated.set(node, (timesTranslated.get(node) || 0) + 1);
         // فاصله‌های ابتدا و انتهای متن اصلی (از جمله NBSP و خط جدید) دقیقاً حفظ می‌شوند تا مرز
         // کلمه‌ها با عناصر درون‌خطی کناری (لینک، bold و ...) همان‌طور که در صفحه بود بماند
         const [, lead, , trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(node.nodeValue);
@@ -215,6 +221,7 @@
   function turnOff() {
     active = false;
     generation++;
+    timesTranslated = new WeakMap();
     stopObserver();
     restoreAll();
   }
