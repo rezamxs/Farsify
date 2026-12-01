@@ -42,6 +42,6 @@ test("no script adds a <style> element to the page (CSP style-src would block it
 
 test("the background loads page-style.js and hands its CSS to the tab session", () => {
   const bg = read("background.js");
-  assert.match(bg, /importScripts\("page-style\.js", "translator\.js", "tab-session\.js"\)/);
+  assert.match(bg, /importScripts\("page-style\.js", "translator\.js", "tab-session\.js"/);
   assert.match(bg, /css: FarsifyPageStyle\.pageCss\(/);
 });

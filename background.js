@@ -1,6 +1,6 @@
 // پس‌زمینه: فقط سیم‌کشی رویدادهای مرورگر به ماژول‌های Translator و TabSession.
 // کروم (service worker) با importScripts بارگذاری می‌کند؛ فایرفاکس (background.scripts) همه را از manifest می‌گیرد.
-if (typeof importScripts === "function") importScripts("page-style.js", "translator.js", "tab-session.js");
+if (typeof importScripts === "function") importScripts("page-style.js", "translator.js", "tab-session.js", "messages.js");
 
 const translator = FarsifyTranslator.createTranslator({
   fetch: (url, init) => fetch(url, init),
@@ -25,16 +25,16 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   tabSession.forget(tabId);
 });
 
+const messages = FarsifyMessages.createMessageHandler({
+  translator,
+  tabSession,
+  extensionId: chrome.runtime.id
+});
+
+// پیام نامعتبر یا ناشناخته فوراً رد می‌شود (false = پاسخی نمی‌آید)
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  (async () => {
-    if (msg.type === "GET_STATE") {
-      sendResponse(await tabSession.getState(msg.tabId));
-    } else if (msg.type === "SET_STATE") {
-      sendResponse(await tabSession.setOn(msg.tabId, !!msg.on));
-    } else if (msg.type === "TRANSLATE_BATCH") {
-      // error: کد خطا (RATE_LIMITED، TIMEOUT، ...) برای متن‌هایی که ترجمه نشدند، یا null
-      sendResponse(await translator.translateBatchDetailed(msg.texts));
-    }
-  })();
+  const answer = messages.handle(msg, sender);
+  if (!answer) return false;
+  answer.then(sendResponse, (e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
   return true; // پاسخ async
 });

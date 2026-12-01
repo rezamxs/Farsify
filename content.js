@@ -13,8 +13,10 @@
     ".material-icons", ".material-icons-outlined", ".material-icons-round",
     ".material-icons-sharp", ".material-icons-two-tone", '[class*="material-symbols"]'
   ].join(",");
+  // سقف‌ها با LIMITS در messages.js هماهنگ است؛ پس‌زمینه دسته‌ی بزرگ‌تر را رد می‌کند
   const BATCH_NODES = 12;
   const BATCH_CHARS = 1200;
+  const MAX_NODE_CHARS = 20000; // نود متنی بزرگ‌تر (بسیار نادر) ترجمه نمی‌شود
   const OBSERVE_DEBOUNCE_MS = 600;
 
   const originalTexts = new Map();     // node -> متن اصلی (Map قوی تا نودها بازیابی شوند)
@@ -39,6 +41,7 @@
     if (inFlight.has(node) || isAlreadyTranslated(node)) return false;
     const t = node.nodeValue.trim();
     if (!t || !/[A-Za-z\u00C0-\u024F]/.test(t)) return false; // فقط متن دارای حروف لاتین
+    if (t.length > MAX_NODE_CHARS) return false;
     return true;
   }
 

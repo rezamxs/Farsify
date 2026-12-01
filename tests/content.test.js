@@ -406,3 +406,10 @@ test("ignores messages it does not know", () => {
   assert.equal(ret, undefined);
   assert.equal(answered, false);
 });
+
+test("does not send a single text node longer than the background accepts", async () => {
+  const page = loadPage(`<p id="big">${"word ".repeat(4001)}</p><p id="s">Small</p>`); // > 20,000 chars
+  await page.on();
+  assert.deepEqual(page.batches, [["Small"]]);
+  assert.ok(page.$("#big").textContent.startsWith("word word"));
+});
