@@ -16,7 +16,7 @@ const NEEDS_ACCESS = "برای ترجمه اجازه‌ی دسترسی لازم 
 // granted: host origins the browser already allows; userSays: the answer to the prompt;
 // stateOn: whether the tab is already marked "on" in the background.
 function openPopup({ granted = MANIFEST.host_permissions, userSays = true, stateOn = false,
-  url = "https://example.com/", firefox = false, translateOk = true } = {}) {
+  url = "https://example.com/", firefox = false, translateOk = true, setStateReply = null } = {}) {
   const html = read("popup.html").replace(/<script src="[^"]+"><\/script>/g, "");
   const dom = new JSDOM(html, { runScripts: "outside-only" });
   const w = dom.window;
@@ -43,7 +43,9 @@ function openPopup({ granted = MANIFEST.host_permissions, userSays = true, state
         log.push([msg.type, msg.on]);
         setTimeout(() => {
           if (msg.type === "GET_STATE") cb({ on: stateOn });
-          else if (msg.type === "SET_STATE") cb(msg.on ? { ok: translateOk, total: 1, translated: translateOk ? 1 : 0, failed: 0 } : { ok: true });
+          else if (msg.type === "SET_STATE") {
+            cb(msg.on ? (setStateReply || { ok: translateOk, total: 1, translated: translateOk ? 1 : 0, failed: 0 }) : { ok: true });
+          }
         }, 0);
       }
     },
@@ -141,6 +143,39 @@ test("shows the error when translation fails after access is granted", async () 
   p.click();
   await settle();
   assert.equal(p.status(), "خطا در ترجمه");
+  assert.equal(p.toggle.checked, false, "the background cleared the tab, so the switch shows off");
+});
+
+test("shows a specific Persian message for each error code", async () => {
+  const cases = {
+    PAGE_ACCESS_DENIED: /این صفحه قابل ترجمه نیست/,
+    OFFLINE: /اینترنت قطع است/,
+    RATE_LIMITED: /سهمیه/,
+    TIMEOUT: /پاسخ نداد/,
+    NETWORK_ERROR: /اتصال به سرویس ترجمه/,
+    SERVICE_ERROR: /سرویس ترجمه خطا داد/,
+    BAD_RESPONSE: /نامعتبر/,
+    NO_RESPONSE: /صفحه پاسخ نداد/,
+    EXTENSION_ERROR: /ارتباط با افزونه/,
+    SOMETHING_NEW: /^خطا در ترجمه$/
+  };
+  for (const [code, re] of Object.entries(cases)) {
+    const p = openPopup({ setStateReply: { ok: false, code, error: "x" } });
+    await settle();
+    p.click();
+    await settle();
+    assert.match(p.status(), re, code);
+    assert.equal(p.toggle.checked, false);
+  }
+});
+
+test("a partly translated page says how many texts failed and why, and stays on", async () => {
+  const p = openPopup({ setStateReply: { ok: true, total: 5, translated: 3, failed: 2, code: "RATE_LIMITED" } });
+  await settle();
+  p.click();
+  await settle();
+  assert.match(p.status(), /^✓ ترجمه انجام شد؛ ۲ متن ترجمه نشد \(سهمیه/);
+  assert.equal(p.toggle.checked, true);
 });
 
 test("popup.html loads host-access.js before popup.js and the font from the package", () => {

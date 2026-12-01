@@ -38,8 +38,9 @@ function loadPage(bodyHtml, { translate = (texts) => texts.map(t => "FA(" + t + 
         assert.equal(msg.type, "TRANSLATE_BATCH");
         batches.push([...msg.texts]); // copy out of the jsdom realm
         // the background answers { translations }; undefined stands for no answer at all
+        // translate() may return the translations array or a full { translations, error } answer
         return Promise.resolve().then(() => translate(msg.texts))
-          .then((t) => (t === undefined ? undefined : { translations: t }));
+          .then((t) => (t === undefined ? undefined : Array.isArray(t) ? { translations: t } : t));
       },
       onMessage: { addListener: (fn) => listeners.push(fn) }
     }
@@ -156,7 +157,7 @@ test("counts texts the background could not translate and leaves them unchanged"
     translate: (texts) => texts.map(t => (t === "One" ? null : "FA(" + t + ")"))
   });
   const res = await page.on();
-  assert.deepEqual(res, { ok: true, total: 2, translated: 1, failed: 1 });
+  assert.deepEqual(res, { ok: true, total: 2, translated: 1, failed: 1, code: "TRANSLATION_FAILED" });
   assert.equal(page.$("#a").textContent, "One");
   assert.ok(!page.$("#a").hasAttribute("fa-trans-applied"));
   assert.equal(page.$("#b").textContent, " FA(Two) ");
@@ -164,7 +165,7 @@ test("counts texts the background could not translate and leaves them unchanged"
 
 test("reports failure when there was text but none of it was translated", async () => {
   const page = loadPage(`<p>One</p><p>Two</p>`, { translate: (texts) => texts.map(() => null) });
-  assert.deepEqual(await page.on(), { ok: false, total: 2, translated: 0, failed: 2 });
+  assert.deepEqual(await page.on(), { ok: false, total: 2, translated: 0, failed: 2, code: "TRANSLATION_FAILED" });
 });
 
 test("reports failure with the error message when the background cannot be reached", async () => {
@@ -172,13 +173,27 @@ test("reports failure with the error message when the background cannot be reach
   const errors = [];
   page.window.console.error = (e) => errors.push(e);
   const res = await page.on();
-  assert.deepEqual(res, { ok: false, error: "Receiving end does not exist" });
+  assert.deepEqual(res, { ok: false, code: "EXTENSION_ERROR", error: "Receiving end does not exist" });
   assert.equal(errors.length, 1);
+});
+
+test("passes the background's error code on to the popup", async () => {
+  const page = loadPage(`<p>One</p><p>Two</p>`, {
+    translate: (texts) => ({ translations: texts.map(() => null), error: "RATE_LIMITED" })
+  });
+  assert.deepEqual(await page.on(), { ok: false, total: 2, translated: 0, failed: 2, code: "RATE_LIMITED" });
+});
+
+test("a partly translated page is ok but still says why the rest failed", async () => {
+  const page = loadPage(`<p>One</p><p>Two</p>`, {
+    translate: (texts) => ({ translations: texts.map(t => (t === "One" ? "FA" : null)), error: "TIMEOUT" })
+  });
+  assert.deepEqual(await page.on(), { ok: true, total: 2, translated: 1, failed: 1, code: "TIMEOUT" });
 });
 
 test("a missing response counts every text as failed", async () => {
   const page = loadPage(`<p>One</p>`, { translate: () => undefined });
-  assert.deepEqual(await page.on(), { ok: false, total: 1, translated: 0, failed: 1 });
+  assert.deepEqual(await page.on(), { ok: false, total: 1, translated: 0, failed: 1, code: "NO_RESPONSE" });
 });
 
 test("does not overwrite a node the page changed while its translation was in flight", async () => {

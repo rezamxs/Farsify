@@ -83,7 +83,17 @@ test("a failure to reach the page is reported, not thrown", async () => {
   const s = createTabSession(b);
   const res = await s.setOn(1, true);
   assert.equal(res.ok, false);
+  assert.equal(res.code, "PAGE_ACCESS_DENIED");
   assert.match(res.error, /Cannot access/);
+});
+
+test("a content script that cannot be reached after injection is reported as NO_RESPONSE", async () => {
+  const b = fakeBrowser(); b.open(1, "https://example.com/a");
+  b.scripting.executeScript = async () => {}; // injected, but the page never answers
+  const s = createTabSession(b);
+  const res = await s.setOn(1, true);
+  assert.equal(res.ok, false);
+  assert.equal(res.code, "NO_RESPONSE");
 });
 
 test("a tab whose page cannot be reached is not left marked on", async () => {
@@ -105,7 +115,7 @@ test("a tab where every translation failed is not left marked on", async () => {
 test("a tab whose content script gives no answer is not left marked on", async () => {
   const b = fakeBrowser({ translateResult: () => undefined }); b.open(1, "https://example.com/a");
   const s = createTabSession(b);
-  assert.deepEqual(await s.setOn(1, true), { ok: false, error: "no response" });
+  assert.deepEqual(await s.setOn(1, true), { ok: false, code: "NO_RESPONSE", error: "no response" });
   assert.deepEqual(await s.getState(1), { on: false });
 });
 

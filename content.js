@@ -61,7 +61,7 @@
   // ترجمه‌ی نودهای داده‌شده؛ خروجی: { total, translated, failed }
   async function translateNodes(nodes) {
     const gen = generation;
-    const stats = { total: 0, translated: 0, failed: 0 };
+    const stats = { total: 0, translated: 0, failed: 0, code: null };
     let batch = [];
     let batchChars = 0;
 
@@ -79,6 +79,8 @@
       }
       if (gen !== generation || !active) return; // در این فاصله خاموش شده
       const translations = (resp && resp.translations) || [];
+      // کد خطای پس‌زمینه (RATE_LIMITED، TIMEOUT، ...) برای متن‌هایی که ترجمه نشدند
+      const batchCode = !resp ? "NO_RESPONSE" : (resp.error || "TRANSLATION_FAILED");
       current.forEach((node, i) => {
         // اگر صفحه در این فاصله نود را حذف کرده یا متنش را عوض کرده، دست نمی‌زنیم و آن را
         // در آمار هم نمی‌شماریم (نه ترجمه شده و نه خطا بوده؛ متن تازه را observer می‌فرستد)
@@ -87,6 +89,7 @@
         const t = translations[i];
         if (!t) {
           stats.failed++;
+          if (!stats.code) stats.code = batchCode;
           return;
         }
         if (!originalTexts.has(node)) originalTexts.set(node, node.nodeValue);
@@ -190,8 +193,9 @@
       return results.filter(Boolean).reduce((a, b) => ({
         total: a.total + b.total,
         translated: a.translated + b.translated,
-        failed: a.failed + b.failed
-      }), { total: 0, translated: 0, failed: 0 });
+        failed: a.failed + b.failed,
+        code: a.code || b.code
+      }), { total: 0, translated: 0, failed: 0, code: null });
     } finally {
       if (fullRun === run) fullRun = null;
     }
@@ -210,10 +214,13 @@
       turnOn().then((stats) => {
         // اگر متنی برای ترجمه بود ولی هیچ‌کدام ترجمه نشد، یعنی خطا
         const ok = stats.total === 0 || stats.translated > 0;
-        sendResponse({ ok, ...stats });
+        const { code, ...counts } = stats;
+        // code فقط وقتی متنی ترجمه نشده: دلیل آن برای نمایش در پاپ‌آپ
+        sendResponse(stats.failed > 0 ? { ok, ...counts, code } : { ok, ...counts });
       }).catch((e) => {
         console.error(e);
-        sendResponse({ ok: false, error: String(e && e.message || e) });
+        // پس‌زمینه‌ی افزونه در دسترس نبود (مثلاً افزونه به‌روز یا دوباره بارگذاری شده)
+        sendResponse({ ok: false, code: "EXTENSION_ERROR", error: String(e && e.message || e) });
       });
       return true; // پاسخ async
     } else if (msg.type === "TRANSLATE_OFF") {

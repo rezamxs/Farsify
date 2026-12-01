@@ -332,3 +332,57 @@ test("each request gets the 12-second default timeout", async () => {
   }
   assert.deepEqual(delays, [12000]);
 });
+
+// ---- error codes for the popup ---------------------------------------------------
+async function detailed(fetch, texts, opts = {}) {
+  const t = createTranslator({ fetch, storage: memoryStorage(), ...noTimers, ...opts });
+  return t.translateBatchDetailed(texts);
+}
+
+test("reports no error when every text is translated", async () => {
+  const net = fakeNetwork({ myMemory: mmOk, google: googleOk });
+  assert.deepEqual(await detailed(net.fetch, ["Hi"]), { translations: ["fa:Hi"], error: null });
+});
+
+test("reports RATE_LIMITED for HTTP 429 and for MyMemory's quota warning", async () => {
+  const quota = () => ({ responseData: { translatedText: "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS" } });
+  const f429 = async (url) => (new URL(url).hostname === "translate.googleapis.com"
+    ? httpResponse(429, null) : jsonResponse(quota()));
+  assert.deepEqual(await detailed(f429, ["Hi"]), { translations: [null], error: "RATE_LIMITED" });
+});
+
+test("reports SERVICE_ERROR for 403 / 5xx answers", async () => {
+  const f = async () => httpResponse(503, null);
+  assert.equal((await detailed(f, ["Hi"])).error, "SERVICE_ERROR");
+  const g = async () => httpResponse(403, null);
+  assert.equal((await detailed(g, ["Hi"])).error, "SERVICE_ERROR");
+});
+
+test("reports TIMEOUT when the services do not answer", async () => {
+  const f = () => new Promise(() => {});
+  assert.deepEqual(await detailed(f, ["Hi"], { timeoutMs: 10 }), { translations: [null], error: "TIMEOUT" });
+});
+
+test("reports NETWORK_ERROR when a request cannot be made, OFFLINE when the browser is offline", async () => {
+  const f = async () => { throw new TypeError("Failed to fetch"); };
+  assert.equal((await detailed(f, ["Hi"])).error, "NETWORK_ERROR");
+  assert.equal((await detailed(f, ["Hi"], { isOnline: () => false })).error, "OFFLINE");
+});
+
+test("reports BAD_RESPONSE for an answer without a translation", async () => {
+  const f = async () => jsonResponse({});
+  assert.equal((await detailed(f, ["Hi"])).error, "BAD_RESPONSE");
+});
+
+test("when the two services fail differently, the more useful reason wins", async () => {
+  // MyMemory times out, Google is rate-limited: RATE_LIMITED tells the user more
+  const f = (url) => (new URL(url).hostname === "translate.googleapis.com"
+    ? Promise.resolve(httpResponse(429, null)) : new Promise(() => {}));
+  assert.equal((await detailed(f, ["Hi"], { timeoutMs: 10 })).error, "RATE_LIMITED");
+});
+
+test("translateBatch still returns the plain array", async () => {
+  const net = fakeNetwork({ myMemory: mmOk, google: googleOk });
+  const t = createTranslator({ fetch: net.fetch, storage: memoryStorage(), ...noTimers });
+  assert.deepEqual(await t.translateBatch(["a", "b"]), ["fa:a", "fa:b"]);
+});

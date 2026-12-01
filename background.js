@@ -4,7 +4,8 @@ if (typeof importScripts === "function") importScripts("translator.js", "tab-ses
 
 const translator = FarsifyTranslator.createTranslator({
   fetch: (url, init) => fetch(url, init),
-  storage: chrome.storage.local
+  storage: chrome.storage.local,
+  isOnline: () => !(self.navigator && self.navigator.onLine === false)
 });
 
 const tabSession = FarsifyTabSession.createTabSession({
@@ -30,7 +31,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     } else if (msg.type === "SET_STATE") {
       sendResponse(await tabSession.setOn(msg.tabId, !!msg.on));
     } else if (msg.type === "TRANSLATE_BATCH") {
-      sendResponse({ translations: await translator.translateBatch(msg.texts) });
+      // error: کد خطا (RATE_LIMITED، TIMEOUT، ...) برای متن‌هایی که ترجمه نشدند، یا null
+      sendResponse(await translator.translateBatchDetailed(msg.texts));
     }
   })();
   return true; // پاسخ async

@@ -1,6 +1,8 @@
 // ماژول مترجم: زنجیره‌ی سرویس‌ها (MyMemory ← Google) + کش LRU پایدار + اجرای موازی محدود
-// Translator module. Interface: createTranslator({ fetch, storage }).translateBatch(texts)
-//   -> Promise<(string|null)[]>, same order as `texts`; null = every service failed.
+// Translator module. Interface: createTranslator({ fetch, storage })
+//   .translateBatch(texts)          -> Promise<(string|null)[]>, same order as `texts`; null = every service failed.
+//   .translateBatchDetailed(texts)  -> Promise<{ translations, error }>; error is the most useful failure code
+//                                      (OFFLINE, RATE_LIMITED, TIMEOUT, NETWORK_ERROR, SERVICE_ERROR, BAD_RESPONSE) or null.
 // `storage` is anything shaped like chrome.storage.local ({ get(key), set(obj) } returning promises).
 // The cache is persisted as an array of [text, translation] pairs, oldest first, so the LRU
 // order survives a restart; the older { text: translation } object format is still read.
@@ -55,6 +57,8 @@
   }
 
   const REQUEST_TIMEOUT_MS = 12000;
+  // کدهای خطا، به ترتیب اولویت نمایش به کاربر وقتی چند خطای مختلف رخ داده
+  const ERROR_PRIORITY = ["OFFLINE", "RATE_LIMITED", "TIMEOUT", "NETWORK_ERROR", "SERVICE_ERROR", "BAD_RESPONSE"];
 
   // خطای سرویس با کد قابل نمایش (TIMEOUT، RATE_LIMITED، SERVICE_ERROR، NETWORK_ERROR، BAD_RESPONSE)
   function serviceError(code, message) {
@@ -127,6 +131,7 @@
     concurrency = 6,
     persistDelayMs = 2000,
     timeoutMs = REQUEST_TIMEOUT_MS, // برای هر درخواست
+    isOnline = () => true, // برای تشخیص OFFLINE از NETWORK_ERROR (در مرورگر: navigator.onLine)
     setTimer = (fn, ms) => setTimeout(fn, ms)
   }) {
     const cache = new Map(); // متن اصلی → ترجمه (ترتیب درج = قدیمی‌ترین اول)
@@ -188,60 +193,87 @@
       persistCache();
     }
 
-    async function tryOr(fn) {
-      try { return await fn(); } catch (e) { return null; }
-    }
-
-    // هر تکه کامل ترجمه می‌شود یا null؛ قبلاً متن بلندتر از حد سرویس بی‌صدا بریده می‌شد
-    async function translatePieces(pieces, translatePiece) {
-      const out = [];
-      for (const p of pieces) {
-        const t = await translatePiece(p);
-        if (t == null) return null;
-        out.push(t);
+    // اگر چند خطای مختلف رخ داد، مفیدترین آن برای کاربر گزارش می‌شود
+    function worstError(codes) {
+      let best = null;
+      for (const c of codes) {
+        if (!c) continue;
+        const r = ERROR_PRIORITY.indexOf(c);
+        if (best === null || (r !== -1 && (ERROR_PRIORITY.indexOf(best) === -1 || r < ERROR_PRIORITY.indexOf(best)))) best = c;
       }
-      return out.join(" ");
+      return best;
     }
 
+    // ترجمه‌ی یک متن (بدون کش) → { text, error }؛ text=null یعنی همه‌ی سرویس‌ها خطا دادند
     async function translateUncached(text) {
+      const errors = [];
+      const attempt = async (fn) => {
+        try { return await fn(); } catch (e) {
+          let code = (e && e.code) || "SERVICE_ERROR";
+          if (code === "NETWORK_ERROR" && !isOnline()) code = "OFFLINE";
+          errors.push(code);
+          return null;
+        }
+      };
+      // هر تکه کامل ترجمه می‌شود یا null؛ قبلاً متن بلندتر از حد سرویس بی‌صدا بریده می‌شد
+      const pieces = async (list, translatePiece) => {
+        const out = [];
+        for (const p of list) {
+          const t = await translatePiece(p);
+          if (t == null) return null;
+          out.push(t);
+        }
+        return out.join(" ");
+      };
+      let t;
       if (text.length <= MYMEMORY_MAX) {
-        const t = await tryOr(() => myMemory(fetch, text, timeoutMs));
-        return t != null ? t : tryOr(() => google(fetch, text, timeoutMs));
+        t = await attempt(() => myMemory(fetch, text, timeoutMs));
+        if (t == null) t = await attempt(() => google(fetch, text, timeoutMs));
+      } else {
+        // بلندتر از حد MyMemory: Google با تکه‌های ≤4800، و در صورت خطا MyMemory با تکه‌های ≤480
+        t = await pieces(splitText(text, GOOGLE_MAX), async (chunk) => {
+          const g = await attempt(() => google(fetch, chunk, timeoutMs));
+          if (g != null) return g;
+          return pieces(splitText(chunk, MYMEMORY_MAX), (small) => attempt(() => myMemory(fetch, small, timeoutMs)));
+        });
       }
-      // بلندتر از حد MyMemory: Google با تکه‌های ≤4800، و در صورت خطا MyMemory با تکه‌های ≤480
-      return translatePieces(splitText(text, GOOGLE_MAX), async (chunk) => {
-        const t = await tryOr(() => google(fetch, chunk, timeoutMs));
-        if (t != null) return t;
-        return translatePieces(splitText(chunk, MYMEMORY_MAX), (small) => tryOr(() => myMemory(fetch, small, timeoutMs)));
-      });
+      return t != null ? { text: t, error: null } : { text: null, error: worstError(errors) || "SERVICE_ERROR" };
     }
 
     async function translateOne(text) {
       await loadCache();
       const hit = cacheGet(text);
-      if (hit !== undefined) return hit;
-      const t = await translateUncached(text);
-      if (t != null) cacheSet(text, t);
-      return t;
+      if (hit !== undefined) return { text: hit, error: null };
+      const r = await translateUncached(text);
+      if (r.text != null) cacheSet(text, r.text);
+      return r;
     }
 
-    async function translateBatch(texts) {
+    // → { translations: (string|null)[], error: کد خطا یا null }
+    async function translateBatchDetailed(texts) {
       const out = new Array(texts.length);
+      const errors = [];
       let idx = 0;
       async function worker() {
         while (idx < texts.length) {
           const i = idx++;
-          out[i] = await translateOne(texts[i]);
+          const r = await translateOne(texts[i]);
+          out[i] = r.text;
+          if (r.error) errors.push(r.error);
         }
       }
       await Promise.all(Array.from({ length: Math.min(concurrency, texts.length) }, worker));
-      return out;
+      return { translations: out, error: worstError(errors) };
     }
 
-    return { translateBatch };
+    async function translateBatch(texts) {
+      return (await translateBatchDetailed(texts)).translations;
+    }
+
+    return { translateBatch, translateBatchDetailed };
   }
 
-  const api = { createTranslator };
+  const api = { createTranslator, ERROR_PRIORITY };
   root.FarsifyTranslator = api;
   if (typeof module === "object" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : self);

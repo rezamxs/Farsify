@@ -2,6 +2,34 @@ const toggle = document.getElementById("toggle");
 const status = document.getElementById("status");
 
 const NO_ACCESS = "اجازه‌ی دسترسی به سرویس ترجمه داده نشد";
+const DONE = "✓ ترجمه انجام شد";
+const GENERIC_ERROR = "خطا در ترجمه";
+
+// پیام فارسی برای هر کد خطا (کدها از translator.js، content.js و tab-session.js می‌آیند)
+const ERROR_MESSAGES = {
+  PAGE_ACCESS_DENIED: "این صفحه قابل ترجمه نیست (صفحه‌های داخلی مرورگر، فروشگاه افزونه‌ها و مانند آن)",
+  OFFLINE: "اینترنت قطع است؛ بعد از اتصال دوباره امتحان کنید",
+  RATE_LIMITED: "سهمیه‌ی رایگان سرویس ترجمه تمام شده؛ کمی بعد دوباره امتحان کنید",
+  TIMEOUT: "سرویس ترجمه پاسخ نداد؛ دوباره امتحان کنید",
+  NETWORK_ERROR: "اتصال به سرویس ترجمه برقرار نشد",
+  SERVICE_ERROR: "سرویس ترجمه خطا داد؛ کمی بعد دوباره امتحان کنید",
+  BAD_RESPONSE: "پاسخ سرویس ترجمه نامعتبر بود",
+  NO_RESPONSE: "صفحه پاسخ نداد؛ صفحه را رفرش کنید و دوباره امتحان کنید",
+  EXTENSION_ERROR: "ارتباط با افزونه قطع شد؛ صفحه را رفرش کنید و دوباره امتحان کنید"
+};
+
+const faNumber = (n) => Number(n).toLocaleString("fa-IR");
+
+// متن وضعیت برای پاسخ SET_STATE؛ failed=true یعنی پیام خطاست
+function describeResult(res, lastError) {
+  if (lastError || !res) return { text: ERROR_MESSAGES.EXTENSION_ERROR, failed: true };
+  if (!res.ok) return { text: ERROR_MESSAGES[res.code] || GENERIC_ERROR, failed: true };
+  if (res.failed > 0) {
+    const why = ERROR_MESSAGES[res.code];
+    return { text: `${DONE}؛ ${faNumber(res.failed)} متن ترجمه نشد` + (why ? ` (${why})` : ""), failed: false, partial: true };
+  }
+  return { text: DONE, failed: false };
+}
 const NEEDS_ACCESS = "برای ترجمه اجازه‌ی دسترسی لازم است؛ کلید را خاموش و دوباره روشن کنید";
 
 // فایرفاکس ۱۱۵ تا ۱۲۶ دسترسی به میزبان‌های ترجمه‌ی manifest را هنگام نصب نمی‌دهد؛
@@ -27,9 +55,11 @@ function apply(tab, on) {
   chrome.runtime.sendMessage({ type: "SET_STATE", tabId: tab.id, on }, (res) => {
     if (!on) return;
     if (toggle.checked !== on) return; // در این فاصله کاربر کلید را خاموش کرده
-    const failed = chrome.runtime.lastError || !res || !res.ok;
-    status.textContent = failed ? "خطا در ترجمه" : "✓ ترجمه انجام شد";
-    if (!failed) clearTimer = setTimeout(() => { status.textContent = ""; }, 2500);
+    const result = describeResult(res, chrome.runtime.lastError);
+    status.textContent = result.text;
+    // ترجمه‌ی ناموفق در پس‌زمینه پاک شده؛ کلید هم خاموش نشان داده می‌شود
+    if (result.failed) toggle.checked = false;
+    else if (!result.partial) clearTimer = setTimeout(() => { status.textContent = ""; }, 2500);
   });
 }
 

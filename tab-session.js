@@ -1,7 +1,8 @@
 // ماژول وضعیت تب: روشن/خاموش بودن ترجمه برای هر تب و اجرای اسکریپت محتوا در آن
 // TabSession module. Interface: createTabSession({ tabs, scripting, session })
 //   getState(tabId)            -> { on }
-//   setOn(tabId, on)           -> content script's result ({ ok, total, translated, failed }) or { ok:false, error };
+//   setOn(tabId, on)           -> content script's result ({ ok, total, translated, failed, code? })
+//                                 or { ok:false, code: PAGE_ACCESS_DENIED | NO_RESPONSE, error };
 //                                 when turning on does not end with ok:true the tab is not left marked on
 //   onNavigated(tabId, url)    -> re-applies translation if the tab is on; never throws
 //   forget(tabId)              -> drops the tab's state (tab closed)
@@ -25,7 +26,12 @@
       try {
         return await tabs.sendMessage(tabId, { type: "TRANSLATE_ON" });
       } catch (e) {
-        await scripting.executeScript({ target: { tabId }, files: CONTENT_FILES });
+        try {
+          await scripting.executeScript({ target: { tabId }, files: CONTENT_FILES });
+        } catch (err) {
+          // صفحه‌ی داخلی مرورگر، فروشگاه افزونه‌ها، PDF، یا نبود دسترسی به این سایت
+          throw Object.assign(new Error(String((err && err.message) || err)), { code: "PAGE_ACCESS_DENIED" });
+        }
         return await tabs.sendMessage(tabId, { type: "TRANSLATE_ON" });
       }
     }
@@ -52,9 +58,9 @@
       try {
         result = await ensureTranslating(tabId);
       } catch (e) {
-        result = { ok: false, error: String((e && e.message) || e) };
+        result = { ok: false, code: (e && e.code) || "NO_RESPONSE", error: String((e && e.message) || e) };
       }
-      if (!result || typeof result !== "object") result = { ok: false, error: "no response" };
+      if (!result || typeof result !== "object") result = { ok: false, code: "NO_RESPONSE", error: "no response" };
       // فقط اگر در این فاصله تلاش تازه‌تری (یا خاموش کردن) پیش نیامده
       if (result.ok !== true && attempts.get(tabId) === attempt) {
         try { await session.remove(key); } catch (e) {}
