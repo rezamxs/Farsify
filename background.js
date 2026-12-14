@@ -3,7 +3,7 @@ const api = globalThis.browser ?? chrome;
 async function myMemory(text) {
   const url = "https://api.mymemory.translated.net/get?q=" +
     encodeURIComponent(text) + "&langpair=en|fa";
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error("MyMemory HTTP error");
   const data = await res.json();
   const t = data?.responseData?.translatedText;
@@ -16,7 +16,7 @@ async function myMemory(text) {
 async function google(text) {
   const url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fa&dt=t&q=" +
     encodeURIComponent(text);
-  const res = await fetch(url);
+  const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error("Google HTTP error");
   const data = await res.json();
   const joined = (data[0] || []).map(s => s[0]).join("");
@@ -97,44 +97,62 @@ function cacheSet(text, translated) {
   persistCache();
 }
 
+// Share the network budget across tabs, concurrent batches and long nodes.
+const pending = new Map();
+const waiting = [];
+let available = 6;
+
+async function requestChunk(body, english) {
+  if (available > 0) available--;
+  else await new Promise(resolve => waiting.push(resolve));
+  try {
+    if (english) return await myMemory(body).catch(() => google(body));
+    return await google(body);
+  } finally {
+    if (waiting.length) waiting.shift()();
+    else available++;
+  }
+}
+
+function translateChunk(body, english) {
+  const key = (english ? "en:" : "auto:") + body;
+  if (!pending.has(key)) {
+    pending.set(key, requestChunk(body, english).finally(() => pending.delete(key)));
+  }
+  return pending.get(key);
+}
+
 async function translateOne(text, english) {
   const key = (english ? "en:" : "auto:") + text;
   await loadCache();
   const hit = cacheGet(key);
   if (hit !== undefined) return hit;
-  const parts = [];
-  for (const chunk of chunks(text, english ? 480 : 1500)) {
-    const body = chunk.trim();
-    if (!body) {
-      parts.push(chunk);
-      continue;
+
+  const parts = Array.from(chunks(text, english ? 480 : 1500));
+  let next = 0;
+  let failed = false;
+  async function worker() {
+    while (!failed && next < parts.length) {
+      const index = next++;
+      const body = parts[index].trim();
+      if (!body) continue;
+      try {
+        const translated = await translateChunk(body, english);
+        parts[index] = parts[index].replace(body, () => translated);
+      } catch {
+        failed = true;
+      }
     }
-    let translated;
-    try {
-      translated = english ? await myMemory(body).catch(() => google(body)) : await google(body);
-    } catch {
-      return null; // Never replace a node or cache it with a partial result.
-    }
-    parts.push(chunk.replace(body, () => translated));
   }
+  await Promise.all(Array.from({ length: Math.min(4, parts.length) }, worker));
+  if (failed) return null;
   const result = parts.join("");
   cacheSet(key, result);
   return result;
 }
 
-// اجرای محدودیت‌دار موازی برای سرعت
-async function translateBatch(texts, english = []) {
-  const out = new Array(texts.length);
-  const CONC = 6;
-  let idx = 0;
-  async function worker() {
-    while (idx < texts.length) {
-      const i = idx++;
-      out[i] = await translateOne(texts[i], english[i] === true);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(CONC, texts.length) }, worker));
-  return out;
+function translateBatch(texts, english = []) {
+  return Promise.all(texts.map((text, i) => translateOne(text, english[i] === true)));
 }
 
 // تزریق اسکریپت‌ها (در صورت نیاز) و روشن کردن ترجمه در یک تب
