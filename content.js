@@ -10,7 +10,7 @@
   ]);
   // عناصری که نباید ترجمه شوند: notranslate و آیکون‌های لیگاتوری (Material Icons)
   const SKIP_SELECTOR = [
-    '[contenteditable="true"]', '[translate="no"]', ".notranslate",
+    "code, pre, svg, kbd, samp, var, math, [contenteditable]:not([contenteditable=false])", '[translate="no"]', ".notranslate",
     ".material-icons", ".material-icons-outlined", ".material-icons-round",
     ".material-icons-sharp", ".material-icons-two-tone", '[class*="material-symbols"]'
   ].join(",");
@@ -21,6 +21,67 @@
   const originalTexts = new WeakMap();
   const translatedValue = new WeakMap(); // node -> مقداری که خودمان نوشتیم
   let inFlight = new WeakSet();       // نودهایی که درخواست ترجمه‌شان در جریان است
+
+  let prefs = {};
+  let card;
+  let pinned = false;
+
+  function dismiss() {
+    card?.remove();
+    card = null;
+    pinned = false;
+  }
+
+  function showCard(text, rect) {
+    dismiss();
+    pinned = !rect;
+    card = document.createElement("div");
+    card.setAttribute("data-farsify-card", "");
+    card.style.cssText = "all:initial;position:fixed;z-index:2147483647;max-width:min(390px,90vw);";
+    const shadow = card.attachShadow({mode:"closed"});
+    const box = document.createElement("div");
+    box.dir = "auto";
+    box.style.cssText = "background:#22213b;color:white;padding:13px 17px;border-radius:14px;font:15px/1.8 Tahoma,sans-serif;box-shadow:0 6px 25px #0003;white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto";
+    if (pinned) {
+      const close = document.createElement("button");
+      close.textContent = "×";
+      close.setAttribute("aria-label","بستن");
+      close.style.cssText = "float:left;color:white;background:none;border:0;cursor:pointer;font-size:21px";
+      close.onclick = dismiss;
+      box.append(close);
+      card.style.right = "16px";
+      card.style.bottom = "16px";
+    } else {
+      card.style.pointerEvents = "none";
+    }
+    box.append(document.createTextNode(text));
+    shadow.append(box);
+    document.documentElement.append(card);
+    if (rect) {
+      card.style.left = Math.max(4,Math.min(rect.left,innerWidth-card.offsetWidth-8)) + "px";
+      card.style.top = Math.max(4,Math.min(rect.bottom+5,innerHeight-card.offsetHeight-8)) + "px";
+    }
+  }
+
+  document.addEventListener("mouseover", event => {
+    if (!active || pinned || prefs.hover === false || prefs.dual) return;
+    const target = event.target.closest?.("[fa-trans-applied]");
+    if (!target) return;
+    const text = [...target.childNodes].filter(isAlreadyTranslated).map(n => originalTexts.get(n)).join(" ");
+    if (text) showCard(text, target.getBoundingClientRect());
+  });
+  document.addEventListener("mouseout", () => { if (!pinned && card) dismiss(); });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") dismiss(); });
+
+  function applyStyle() {
+    const root = document.documentElement.style;
+    root.setProperty("--farsify-font",prefs.font || "VazirmatnExt");
+    root.setProperty("--farsify-size",Number(prefs.size) ? Number(prefs.size) + "px" : "revert");
+    root.setProperty("--farsify-weight",prefs.weight || "inherit");
+    root.setProperty("--farsify-spacing",prefs.spacing || "1.9");
+    document.documentElement.toggleAttribute("data-farsify-size",!!Number(prefs.size));
+    document.documentElement.toggleAttribute("data-farsify-weight",!!Number(prefs.weight));
+  }
 
   let active = false;
   let generation = 0; // با هر خاموش/روشن شدن زیاد می‌شود تا پاسخ‌های قدیمی اعمال نشوند
@@ -113,7 +174,7 @@
           return;
         }
         originalTexts.set(node, node.nodeValue);
-        const value = " " + t + " ";
+        const value = prefs.dual ? node.nodeValue + "  —  \u2067" + t + "\u2069" : " " + t + " ";
         translatedValue.set(node, value);
         node.nodeValue = value;
         const p = node.parentElement;
@@ -183,7 +244,10 @@
 
   function queueRoot(root) {
     pendingRoots.add(root);
-    if (!debounceTimer) debounceTimer = setTimeout(processPending, OBSERVE_DEBOUNCE_MS);
+    if (prefs.stream) clearTimeout(debounceTimer);
+    if (prefs.stream || !debounceTimer) {
+      debounceTimer = setTimeout(processPending, prefs.stream ? 1100 : OBSERVE_DEBOUNCE_MS);
+    }
   }
 
   function restoreTree(root) {
@@ -269,15 +333,26 @@
     active = false;
     generation++;
     inFlight = new WeakSet();
+    dismiss();
+    for (const key of ["font","size","weight","spacing"]) {
+      document.documentElement.style.removeProperty("--farsify-" + key);
+    }
+    document.documentElement.removeAttribute("data-farsify-size");
+    document.documentElement.removeAttribute("data-farsify-weight");
     viewport?.disconnect();
     stopObserver();
     restoreAll();
   }
 
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === "GET_PROGRESS") {
+    if (msg.type === "SELECTION") {
+      showCard(msg.text);
+      sendResponse({ok:true});
+    } else if (msg.type === "GET_PROGRESS") {
       sendResponse({ active, ...progress });
     } else if (msg.type === "TRANSLATE_ON") {
+      prefs = msg.prefs || {};
+      applyStyle();
       // پایان ترجمه به background (و از آنجا به popup) گزارش می‌شود
       turnOn().then((stats) => {
         // اگر متنی برای ترجمه بود ولی هیچ‌کدام ترجمه نشد، یعنی خطا

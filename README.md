@@ -1,5 +1,12 @@
 # 🌍 Farsify
 
+## 2.0.0 · نسخهٔ آزمایشی
+
+برای نصب نسخهٔ ۲، بستهٔ مناسب را با `python3 build.py` بسازید و از پوشهٔ dist نصب کنید. کلید Alt+Shift+F ترجمه را تغییر می‌دهد. برای ترجمهٔ انتخابی از منوی راست‌کلیک استفاده کنید. در پنجرهٔ افزونه تنظیمات نمایش، حالت دوزبانه، نمایش اصل متن، واژه‌نامه و موتور ترجمه را ذخیره کنید. برای هر خط واژه‌نامه از قالب «عبارت = معادل» استفاده کنید. حالت برنامه‌نویسی الگوهای رایج کد را حفظ می‌کند. حالت چت تا ۱٫۱ ثانیه مکث در تغییر متن صبر می‌کند.
+
+Automatic translation is opt-in per site and requests host access. It sends eligible page text on future loads to the selected provider. Selection translation sends the highlighted text. Automatic mode uses MyMemory for English-tagged text with Google fallback. The explicit MyMemory mode assumes English. Local mode needs a running LibreTranslate server at 127.0.0.1:5000 with Persian support and no API key. It sends translation requests only to that server. Font loading may still use jsDelivr. The cache and glossary are stored locally. Clearing the translation cache preserves settings and the glossary.
+
+
 [![CI](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml?query=branch%3Amain)
 [![Release](https://img.shields.io/github/v/release/rezamxs/Farsify?sort=semver)](https://github.com/rezamxs/Farsify/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -23,7 +30,7 @@ Visible text is translated first. Scrolling loads nearby text. Progress tracks p
 
 ### Download
 
-Latest release: **[v1.2.0](https://github.com/rezamxs/Farsify/releases/tag/v1.2.0)**: `chrome-farsify-v1.2.0.zip` (Chrome, Brave, Edge, Opera) and `firefox-farsify-v1.2.0.zip` (Firefox). All versions are on the [Releases page](https://github.com/rezamxs/Farsify/releases), or [build it from source](#build-from-source).
+Previous published release: **[v1.2.0](https://github.com/rezamxs/Farsify/releases/tag/v1.2.0)**: `chrome-farsify-v1.2.0.zip` (Chrome, Brave, Edge, Opera) and `firefox-farsify-v1.2.0.zip` (Firefox). All versions are on the [Releases page](https://github.com/rezamxs/Farsify/releases), or [build it from source](#build-from-source).
 
 The release ZIPs are installed manually (developer mode / temporary add-on), as shown below.
 
@@ -83,7 +90,7 @@ When translation is on, the text of the page is sent to **MyMemory** for English
 
 ### دانلود
 
-آخرین نسخه: **[v1.2.0](https://github.com/rezamxs/Farsify/releases/tag/v1.2.0)**، شامل `chrome-farsify-v1.2.0.zip` (کروم، بریو، اج، اپرا) و `firefox-farsify-v1.2.0.zip` (فایرفاکس). همه‌ی نسخه‌ها در [صفحه‌ی Releases](https://github.com/rezamxs/Farsify/releases) هستند، یا خودتان از سورس بیلد بگیرید (پایین‌تر).
+نسخهٔ منتشرشدهٔ قبلی: **[v1.2.0](https://github.com/rezamxs/Farsify/releases/tag/v1.2.0)**، شامل `chrome-farsify-v1.2.0.zip` (کروم، بریو، اج، اپرا) و `firefox-farsify-v1.2.0.zip` (فایرفاکس). همه‌ی نسخه‌ها در [صفحه‌ی Releases](https://github.com/rezamxs/Farsify/releases) هستند، یا خودتان از سورس بیلد بگیرید (پایین‌تر).
 
 فایل‌های ZIP نسخه‌ها طبق مراحل زیر به‌صورت دستی نصب می‌شوند (Developer mode در کروم، افزونه‌ی موقت در فایرفاکس).
 

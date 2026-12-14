@@ -9,7 +9,8 @@ function follow(tabId) {
   async function refresh() {
     if (request !== revision || !toggle.checked) return;
     try {
-      const state = await api.tabs.sendMessage(tabId, { type: "GET_PROGRESS" });
+      await settings(tab);
+    const state = await api.tabs.sendMessage(tabId, { type: "GET_PROGRESS" });
       if (request !== revision || !state?.active || !state.total) return;
       bar.hidden = false;
       bar.max = state.total;
@@ -32,6 +33,7 @@ async function init() {
   try {
     const [tab] = await api.tabs.query({ active: true, currentWindow: true });
     const tabId = tab.id;
+    await settings(tab);
     const state = await api.runtime.sendMessage({ type: "GET_STATE", tabId });
     toggle.checked = !!state?.on;
     if (toggle.checked) follow(tabId);
@@ -64,3 +66,64 @@ async function update(tabId) {
 }
 
 init();
+
+async function settings(tab) {
+  const el = id => document.getElementById(id);
+  const fields = ["theme","engine","dual","hover","code","stream","font","size","weight","spacing","terms"];
+  const url = /^https?:/.test(tab.url) ? new URL(tab.url) : null;
+  const siteKey = url && "site:" + url.origin;
+  const saved = await api.storage.local.get(siteKey ? ["prefs",siteKey] : ["prefs"]);
+  for (const id of fields) {
+    const field = el(id);
+    if (saved.prefs?.[id] !== undefined) field[field.type === "checkbox" ? "checked" : "value"] = saved.prefs[id];
+  }
+  function preview() {
+    document.documentElement.dataset.theme = el("theme").value === "auto"
+      ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : el("theme").value;
+    el("local").hidden = el("engine").value !== "local";
+  }
+  preview();
+  el("theme").onchange = el("engine").onchange = preview;
+  el("site").textContent = url?.hostname || "صفحهٔ داخلی مرورگر";
+  el("auto").disabled = !url;
+  el("auto").checked = !!saved[siteKey];
+  el("auto").onchange = async () => {
+    const on = el("auto").checked;
+    try {
+      if (on && !await api.permissions.request({origins:[url.protocol + "//" + url.hostname + "/*"]})) throw Error();
+      await api.storage.local.set({[siteKey]:on});
+      el("notice").textContent = "از بارگذاری بعدی سایت اعمال می‌شود.";
+    } catch {
+      el("auto").checked = !on;
+      el("notice").textContent = "اجازهٔ دسترسی به سایت داده نشد.";
+    }
+  };
+  async function cache(type) {
+    const info = await api.runtime.sendMessage({type});
+    el("usage").textContent = info.count + " مورد · " + Math.ceil(info.bytes / 1024) + " کیلوبایت";
+  }
+  el("clear").onclick = () => cache("CLEAR_CACHE");
+  cache("CACHE_INFO").catch(() => {});
+  el("save").onclick = async () => {
+    const prefs = {};
+    for (const id of fields) {
+      const field = el(id);
+      prefs[id] = field.type === "checkbox" ? field.checked : field.value;
+    }
+    if (prefs.terms.split("\n").some(line => line.trim() && !/^[^=]+=[^=]+$/.test(line.trim()))) {
+      el("notice").textContent = "هر سطر را به شکل واژه = معنی وارد کنید.";
+      return;
+    }
+    try {
+      if (prefs.engine === "local" && !await api.permissions.request({origins:["http://127.0.0.1/*"]})) throw Error();
+      await api.storage.local.set({prefs});
+      el("notice").textContent = "ذخیره شد.";
+      if (toggle.checked) {
+        await api.tabs.sendMessage(tab.id,{type:"TRANSLATE_OFF"});
+        await update(tab.id);
+      }
+    } catch {
+      el("notice").textContent = "ذخیره یا اعمال تنظیمات انجام نشد.";
+    }
+  };
+}

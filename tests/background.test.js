@@ -25,7 +25,7 @@ function setup(fails = () => false) {
     }
   });
   vm.runInContext(fs.readFileSync("background.js", "utf8"), context);
-  return { calls, translate: context.translateOne };
+  return { calls, translate: context.translateOne, translateText: context.translateText };
 }
 
 test("long Unicode text survives both providers including its final words", async () => {
@@ -92,4 +92,19 @@ test("parallel chunks keep their order and respect the global network limit", as
   assert.ok(peak > 1);
   await Promise.all(Array.from({ length: 20 }, (_, i) => translate("word" + i, true)));
   assert.equal(peak, 6);
+});
+
+test("glossary and code tokens bypass the translation service", async () => {
+  const {calls, translateText} = setup();
+  const result = await translateText("Use getData() with C++", true, {terms:"C++ = سی‌پلاس‌پلاس",code:true});
+  assert.equal(result, "Use getData() with سی‌پلاس‌پلاس");
+  assert.deepEqual(calls.map(url => url.searchParams.get("q")), ["Use","with"]);
+});
+
+test("explicit engines never silently switch providers", async () => {
+  const {calls, translateText} = setup(() => true);
+  for (const engine of ["google","memory","local"]) {
+    assert.equal(await translateText("hello",true,{engine}),null);
+  }
+  assert.deepEqual(calls.map(url => url.hostname), ["translate.googleapis.com","api.mymemory.translated.net","127.0.0.1"]);
 });
