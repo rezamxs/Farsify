@@ -3,6 +3,7 @@
   if (window.__faTranslatorLoaded) return;
   window.__faTranslatorLoaded = true;
 
+  const api = globalThis.browser ?? chrome;
   const SKIP_TAGS = new Set([
     "SCRIPT", "STYLE", "NOSCRIPT", "CODE", "PRE", "TEXTAREA",
     "INPUT", "SVG", "CANVAS", "IFRAME", "TEMPLATE"
@@ -17,9 +18,9 @@
   const BATCH_CHARS = 1200;
   const OBSERVE_DEBOUNCE_MS = 600;
 
-  const originalTexts = new Map();     // node -> متن اصلی (Map قوی تا نودها بازیابی شوند)
+  const originalTexts = new WeakMap();
   const translatedValue = new WeakMap(); // node -> مقداری که خودمان نوشتیم
-  const inFlight = new WeakSet();       // نودهایی که درخواست ترجمه‌شان در جریان است
+  let inFlight = new WeakSet();       // نودهایی که درخواست ترجمه‌شان در جریان است
 
   let active = false;
   let generation = 0; // با هر خاموش/روشن شدن زیاد می‌شود تا پاسخ‌های قدیمی اعمال نشوند
@@ -61,6 +62,7 @@
   // ترجمه‌ی نودهای داده‌شده؛ خروجی: { total, translated, failed }
   async function translateNodes(nodes) {
     const gen = generation;
+    const requests = inFlight;
     const stats = { total: 0, translated: 0, failed: 0 };
     let batch = [];
     let batchChars = 0;
@@ -73,9 +75,13 @@
       batchChars = 0;
       let resp;
       try {
-        resp = await chrome.runtime.sendMessage({ type: "TRANSLATE_BATCH", texts });
+        const english = current.map(node => {
+          const lang = node.parentElement?.closest("[lang]")?.getAttribute("lang") || "";
+          return /^en(?:-|$)/i.test(lang.trim());
+        });
+        resp = await api.runtime.sendMessage({ type: "TRANSLATE_BATCH", texts, english });
       } finally {
-        current.forEach(n => inFlight.delete(n));
+        current.forEach(n => requests.delete(n));
       }
       if (gen !== generation || !active) return; // در این فاصله خاموش شده
       const translations = (resp && resp.translations) || [];
@@ -83,11 +89,16 @@
         stats.total++;
         const t = translations[i];
         // اگر صفحه در این فاصله متن نود را عوض کرده، دست نمی‌زنیم
-        if (!t || !node.isConnected || node.nodeValue.trim() !== texts[i]) {
-          if (!t) stats.failed++;
+        if (!node.isConnected) return;
+        if (node.nodeValue.trim() !== texts[i]) {
+          queueRoot(node);
           return;
         }
-        if (!originalTexts.has(node)) originalTexts.set(node, node.nodeValue);
+        if (!t) {
+          stats.failed++;
+          return;
+        }
+        originalTexts.set(node, node.nodeValue);
         const value = " " + t + " ";
         translatedValue.set(node, value);
         node.nodeValue = value;
@@ -99,7 +110,7 @@
 
     for (const node of nodes) {
       if (gen !== generation || !active) break;
-      if (inFlight.has(node) || isAlreadyTranslated(node)) continue;
+      if (!node.isConnected || !acceptTextNode(node)) continue;
       inFlight.add(node);
       batch.push(node);
       batchChars += node.nodeValue.length;
@@ -129,19 +140,38 @@
     if (nodes.length) translateNodes([...new Set(nodes)]).catch(console.error);
   }
 
+  function queueRoot(root) {
+    pendingRoots.add(root);
+    if (!debounceTimer) debounceTimer = setTimeout(processPending, OBSERVE_DEBOUNCE_MS);
+  }
+
+  function restoreTree(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node = root;
+    while (node) {
+      if (isAlreadyTranslated(node)) {
+        node.nodeValue = originalTexts.get(node);
+        node.parentElement?.removeAttribute("fa-trans-applied");
+      }
+      originalTexts.delete(node);
+      translatedValue.delete(node);
+      node = walker.nextNode();
+    }
+  }
+
   function startObserver() {
     if (observer || !document.body) return;
     observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (m.type === "childList") {
-          m.addedNodes.forEach(n => pendingRoots.add(n));
+          m.removedNodes.forEach(node => {
+            if (!node.isConnected) restoreTree(node);
+          });
+          m.addedNodes.forEach(queueRoot);
         } else if (m.type === "characterData") {
           // تغییرات خودمان (نوشتن ترجمه) نادیده گرفته می‌شوند
-          if (!isAlreadyTranslated(m.target)) pendingRoots.add(m.target);
+          if (!isAlreadyTranslated(m.target)) queueRoot(m.target);
         }
-      }
-      if (pendingRoots.size && !debounceTimer) {
-        debounceTimer = setTimeout(processPending, OBSERVE_DEBOUNCE_MS);
       }
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -156,16 +186,7 @@
   }
 
   function restoreAll() {
-    for (const [node, text] of originalTexts) {
-      // فقط نودهایی که هنوز ترجمه‌ی ما را دارند برمی‌گردند
-      if (node.isConnected && isAlreadyTranslated(node)) {
-        node.nodeValue = text;
-        translatedValue.delete(node);
-        const p = node.parentElement;
-        if (p) p.removeAttribute("fa-trans-applied");
-      }
-    }
-    originalTexts.clear();
+    restoreTree(document);
     document.querySelectorAll("[fa-trans-applied]").forEach(el => el.removeAttribute("fa-trans-applied"));
     document.documentElement.removeAttribute("fa-trans");
   }
@@ -198,11 +219,12 @@
   function turnOff() {
     active = false;
     generation++;
+    inFlight = new WeakSet();
     stopObserver();
     restoreAll();
   }
 
-  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "TRANSLATE_ON") {
       // پایان ترجمه به background (و از آنجا به popup) گزارش می‌شود
       turnOn().then((stats) => {

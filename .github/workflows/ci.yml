@@ -33,6 +33,15 @@ jobs:
       - name: Build extension packages
         run: python3 build.py
 
+      - name: Test translation and caching
+        run: node --test tests/background.test.js
+
+      - name: Exercise packaged content script in Firefox
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps firefox
+          python3 tests/content.py
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:

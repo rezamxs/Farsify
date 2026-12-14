@@ -1,0 +1,47 @@
+"""Exercise the packaged content script in a real DOM with offline translations."""
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+script = next(Path("dist").glob("firefox-*/content.js"))
+with sync_playwright() as playwright:
+    browser = (playwright.chromium.launch(executable_path=os.environ["CHROMIUM"])
+               if "CHROMIUM" in os.environ else playwright.firefox.launch())
+    page = browser.new_page()
+    page.set_content('<html lang="en-US"><body><p id="a">First</p>'
+                     '<p lang="fr">Bonjour</p><p lang="">Unknown</p></body></html>')
+    page.evaluate("""() => {
+      window.calls = [];
+      window.browser = {runtime: {
+        onMessage: {addListener(fn) { window.toggle = type =>
+          new Promise(resolve => fn({type}, {}, resolve)); }},
+        async sendMessage(msg) {
+          calls.push(msg);
+          if (msg.texts.includes("Slow")) await new Promise(r => window.release = r);
+          return {translations: msg.texts.map(t => "FA-" + t)};
+        }
+      }};
+      window.item = document.querySelector("#a");
+    }""")
+    page.add_script_tag(path=str(script))
+    page.evaluate("toggle('TRANSLATE_ON')")
+    assert page.evaluate("calls[0].english") == [True, False, False]
+    page.evaluate("item.firstChild.data = 'Updated'")
+    page.wait_for_function("item.textContent.trim() === 'FA-Updated'")
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    assert page.evaluate("item.textContent") == "Updated"
+    page.evaluate("toggle('TRANSLATE_ON')")
+    page.evaluate("item.remove()")
+    page.wait_for_function("item.textContent === 'Updated'")
+    page.evaluate("document.body.append(item)")
+    page.wait_for_function("item.textContent.trim() === 'FA-Updated'")
+    page.evaluate("item.firstChild.data = 'Slow'")
+    page.wait_for_function("typeof window.release === 'function'")
+    page.evaluate("item.firstChild.data = 'Latest'")
+    page.wait_for_timeout(750)
+    page.evaluate("release()")
+    page.wait_for_function("item.textContent.trim() === 'FA-Latest'")
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    assert page.evaluate("item.textContent") == "Latest"
+    browser.close()
+    print("Dynamic text, language routing, removal, reinsertion and stale replies passed")
