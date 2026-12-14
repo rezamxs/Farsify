@@ -54,5 +54,18 @@ with sync_playwright() as playwright:
     page.wait_for_function("document.querySelector('#fast').textContent.trim() === 'FA-Fast'")
     page.evaluate("release()")
     page.evaluate("window.run")
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    page.evaluate("""() => {
+      document.body.innerHTML = '<p>Top</p><p style="margin-top:4000px" id="far">Bottom</p>';
+      calls.length = 0;
+    }""")
+    page.evaluate("toggle('TRANSLATE_ON')")
+    assert page.evaluate("calls.flatMap(c => c.texts)") == ["Top"]
+    assert page.evaluate("toggle('GET_PROGRESS')")["done"] == 1
+    page.evaluate("document.querySelector('#far').scrollIntoView()")
+    page.wait_for_function("document.querySelector('#far').textContent.trim() === 'FA-Bottom'")
+    assert page.evaluate("toggle('GET_PROGRESS')")["done"] == 2
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    assert page.locator("#far").text_content() == "Bottom"
     browser.close()
     print("Dynamic text, language routing, removal, reinsertion and stale replies passed")

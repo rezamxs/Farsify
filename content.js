@@ -64,6 +64,8 @@
     const gen = generation;
     const requests = inFlight;
     const stats = { total: 0, translated: 0, failed: 0 };
+    const counters = progress;
+    counters.total += nodes.length;
     let cursor = 0;
 
     async function translateNextBatch() {
@@ -71,7 +73,10 @@
       let chars = 0;
       while (cursor < nodes.length && current.length < BATCH_NODES && chars < BATCH_CHARS) {
         const node = nodes[cursor++];
-        if (!node.isConnected || !acceptTextNode(node)) continue;
+        if (!node.isConnected || !acceptTextNode(node)) {
+          counters.done++;
+          continue;
+        }
         requests.add(node);
         current.push(node);
         chars += node.nodeValue.length;
@@ -85,7 +90,10 @@
           return /^en(?:-|$)/i.test(lang.trim());
         });
         resp = await api.runtime.sendMessage({ type: "TRANSLATE_BATCH", texts, english });
+      } catch {
+        resp = null;
       } finally {
+        counters.done += current.length;
         current.forEach(n => requests.delete(n));
       }
       if (gen !== generation || !active) return; // در این فاصله خاموش شده
@@ -101,6 +109,7 @@
         }
         if (!t) {
           stats.failed++;
+          counters.failed++;
           return;
         }
         originalTexts.set(node, node.nodeValue);
@@ -123,8 +132,41 @@
     return stats;
   }
 
-  function translateAll() {
-    return translateNodes(collectNodes(document.body));
+  let viewport;
+  let progress = { total: 0, done: 0, failed: 0 };
+
+  function schedule(nodes) {
+    const visible = [];
+    const positions = new Map();
+    for (const node of nodes) {
+      const parent = node.parentElement;
+      if (!parent || !node.isConnected) continue;
+      if (!positions.has(parent)) {
+        const rect = parent.getBoundingClientRect();
+        const inside = rect.bottom > 0 && rect.top < innerHeight &&
+          rect.right > 0 && rect.left < innerWidth;
+        positions.set(parent, inside);
+        if (!inside) viewport.observe(parent);
+      }
+      if (positions.get(parent)) visible.push(node);
+    }
+    return translateNodes(visible);
+  }
+
+  function watchViewport() {
+    const gen = generation;
+    viewport = new IntersectionObserver(entries => {
+      if (!active || gen !== generation) return;
+      const ready = [];
+      for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting || !target.isConnected) continue;
+        viewport.unobserve(target);
+        for (const node of target.childNodes) {
+          if (node.nodeType === Node.TEXT_NODE && acceptTextNode(node)) ready.push(node);
+        }
+      }
+      if (ready.length) translateNodes(ready).catch(console.error);
+    }, { rootMargin: "200px 0px" });
   }
 
   // ---- ترجمه‌ی محتوای تازه (SPA، اسکرول بی‌نهایت و ...) ----
@@ -136,7 +178,7 @@
       if (root.isConnected) nodes.push(...collectNodes(root));
     }
     pendingRoots.clear();
-    if (nodes.length) translateNodes([...new Set(nodes)]).catch(console.error);
+    if (nodes.length) schedule([...new Set(nodes)]).catch(console.error);
   }
 
   function queueRoot(root) {
@@ -164,7 +206,13 @@
       for (const m of mutations) {
         if (m.type === "childList") {
           m.removedNodes.forEach(node => {
-            if (!node.isConnected) restoreTree(node);
+            if (!node.isConnected) {
+              if (node.nodeType === Node.ELEMENT_NODE) {
+                viewport.unobserve(node);
+                node.querySelectorAll("*").forEach(el => viewport.unobserve(el));
+              }
+              restoreTree(node);
+            }
           });
           m.addedNodes.forEach(queueRoot);
         } else if (m.type === "characterData") {
@@ -196,11 +244,13 @@
     if (!active) {
       active = true;
       generation++;
+      progress = { total: 0, done: 0, failed: 0 };
+      watchViewport();
     }
     document.documentElement.setAttribute("fa-trans", "on");
     startObserver();
     const previous = fullRun;
-    const run = translateAll();
+    const run = schedule(collectNodes(document.body));
     fullRun = run;
     try {
       // اگر ترجمه‌ی قبلی هنوز در جریان است، منتظر آن هم بمانیم تا گزارش درست باشد
@@ -219,12 +269,15 @@
     active = false;
     generation++;
     inFlight = new WeakSet();
+    viewport?.disconnect();
     stopObserver();
     restoreAll();
   }
 
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === "TRANSLATE_ON") {
+    if (msg.type === "GET_PROGRESS") {
+      sendResponse({ active, ...progress });
+    } else if (msg.type === "TRANSLATE_ON") {
       // پایان ترجمه به background (و از آنجا به popup) گزارش می‌شود
       turnOn().then((stats) => {
         // اگر متنی برای ترجمه بود ولی هیچ‌کدام ترجمه نشد، یعنی خطا
