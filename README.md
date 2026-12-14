@@ -11,7 +11,7 @@
 
 A browser extension that translates web pages into **Persian (Farsi)** with one click and renders them in the **Vazirmatn** font, without breaking the page layout.
 
-- 🌐 Translates page text to Persian: free MyMemory API (English → Persian) first, Google Translate (auto-detected source language) as fallback
+- 🌐 Translates page text to Persian: MyMemory with Google fallback for text marked English, Google auto-detection for other or unknown languages
 - ✒️ Vazirmatn font with proper Persian line-height
 - 🧩 Translates text only — page layout and design stay untouched
 - 🔀 Per-tab on/off toggle in the toolbar popup. Turn it off and the original text is restored
@@ -58,7 +58,7 @@ Builds two ZIPs into `dist/`: one for Chromium browsers, one for Firefox. Instal
 
 ### Privacy
 
-When translation is on, the text of the page is sent to the **MyMemory** translation API (and to **Google Translate** as a fallback) to be translated. Don't turn it on for pages with private or sensitive content. The Vazirmatn font files are loaded from the **jsDelivr** CDN, so that CDN sees a request from the page. Translations are cached locally in your browser; the extension collects nothing else and has no analytics.
+When translation is on, the text of the page is sent to **MyMemory** for English-tagged text and **Google Translate** for fallback or automatic detection to be translated. Don't turn it on for pages with private or sensitive content. The Vazirmatn font files are loaded from the **jsDelivr** CDN, so that CDN sees a request from the page. Translations are cached locally in your browser; the extension collects nothing else and has no analytics.
 
 ### License
 
@@ -69,7 +69,7 @@ When translation is on, the text of the page is sent to the **MyMemory** transla
 
 افزونه‌ی مرورگر برای ترجمه‌ی صفحات وب به فارسی با یک کلیک و نمایش آن‌ها با فونت وزیرمتن، بدون تغییر در طراحی و چیدمان سایت.
 
-- ترجمه‌ی متن صفحات به فارسی: اول با API رایگان MyMemory (انگلیسی به فارسی)، و در صورت خطا با گوگل‌ترنسلیت (تشخیص خودکار زبان مبدأ)
+- ترجمه‌ی متن صفحات به فارسی: برای متن با برچسب انگلیسی ابتدا MyMemory و سپس گوگل، برای سایر زبان‌ها یا زبان نامشخص تشخیص خودکار گوگل
 - فونت وزیرمتن با ارتفاع خط مناسب فارسی
 - فقط متن ترجمه می‌شود؛ چیدمان و طراحی سایت دست‌نخورده می‌ماند
 - کلید روشن/خاموش جدا برای هر تب در پنجره‌ی افزونه؛ با خاموش کردن، متن اصلی برمی‌گردد
@@ -116,7 +116,7 @@ python3 build.py
 
 ### حریم خصوصی
 
-وقتی ترجمه روشن است، متن صفحه برای ترجمه به سرویس **MyMemory** (و در صورت خطا به **Google Translate**) فرستاده می‌شود. برای صفحه‌هایی با اطلاعات خصوصی یا حساس ترجمه را روشن نکنید. فایل‌های فونت وزیرمتن از CDN سرویس **jsDelivr** بارگذاری می‌شوند، پس آن CDN یک درخواست از صفحه دریافت می‌کند. ترجمه‌ها فقط به صورت محلی در مرورگر شما کش می‌شوند؛ افزونه اطلاعات دیگری جمع‌آوری نمی‌کند و هیچ ابزار آماری ندارد.
+وقتی ترجمه روشن است، متن صفحه برای ترجمه به **MyMemory** برای متن با برچسب انگلیسی و به **Google Translate** برای تشخیص خودکار یا در صورت خطا فرستاده می‌شود. برای صفحه‌هایی با اطلاعات خصوصی یا حساس ترجمه را روشن نکنید. فایل‌های فونت وزیرمتن از CDN سرویس **jsDelivr** بارگذاری می‌شوند، پس آن CDN یک درخواست از صفحه دریافت می‌کند. ترجمه‌ها فقط به صورت محلی در مرورگر شما کش می‌شوند؛ افزونه اطلاعات دیگری جمع‌آوری نمی‌کند و هیچ ابزار آماری ندارد.
 
 ### لایسنس
 
