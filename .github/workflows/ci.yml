@@ -51,3 +51,43 @@ jobs:
           name: farsify-dist
           path: dist/*.zip
           if-no-files-found: error
+
+  publish-2-0-1:
+    needs: check-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.before == '23d0e0c0c981db84559a7dc8ab3266ba4f518ab3'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: farsify-dist
+      - name: Publish and verify the tested 2.0.1 packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for browser in chrome firefox; do
+            file="$browser-farsify-v2.0.1.zip"
+            unzip -tq "$file"
+            unzip -p "$file" manifest.json | jq -e '.version == "2.0.1"'
+          done
+          cat > notes.md <<'NOTES'
+          ## فارسی‌فای ۲.۰.۱
+
+          ترجمهٔ انتخابی با راست‌کلیک، نمایش دوزبانه، واژه‌نامه، تنظیمات فونت و ترجمهٔ خودکار برای سایت‌های منتخب اضافه شده‌اند. این نسخه نمایش پیشرفت، لغو دسترسی سایت و پاسخ‌های دیررس را اصلاح می‌کند.
+
+          بستهٔ مرورگر خود را از بخش Assets دریافت کنید. [راهنمای نصب فارسی](https://github.com/rezamxs/Farsify/blob/v2.0.1/README.md#persian)
+
+          ## Farsify 2.0.1
+
+          - Translate selections from the context menu and toggle pages with Alt+Shift+F.
+          - Read bilingually, hover for originals, customize typography and save glossary entries.
+          - Choose a provider, including a separately installed local LibreTranslate server.
+          - Fix progress updates and stale selection results. Tighten site access and skip hidden and editable text.
+
+          Download the Chrome or Firefox ZIP below. [Installation guide](https://github.com/rezamxs/Farsify/blob/v2.0.1/README.md#english)
+          NOTES
+          gh release create v2.0.1 --target "$GITHUB_SHA" --latest --title 'Farsify 2.0.1 | فارسی‌فای' --notes-file notes.md chrome-farsify-v2.0.1.zip firefox-farsify-v2.0.1.zip
+          gh release view v2.0.1 --json assets,isDraft,isPrerelease | jq -e '(.isDraft == false) and (.isPrerelease == false) and ([.assets[] | select(.size > 0) | .name] | sort == ["chrome-farsify-v2.0.1.zip","firefox-farsify-v2.0.1.zip"])'
