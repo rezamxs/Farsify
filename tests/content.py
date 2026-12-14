@@ -1,9 +1,12 @@
 """Exercise the packaged content script in a real DOM with offline translations."""
+import json
 import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
-script = next(Path("dist").glob("firefox-*/content.js"))
+package = "chrome" if "CHROMIUM" in os.environ else "firefox"
+version = json.loads(Path("manifest.json").read_text())["version"]
+script = Path("dist") / f"{package}-farsify-v{version}" / "content.js"
 with sync_playwright() as playwright:
     browser = (playwright.chromium.launch(executable_path=os.environ["CHROMIUM"])
                if "CHROMIUM" in os.environ else playwright.firefox.launch())
@@ -43,5 +46,13 @@ with sync_playwright() as playwright:
     page.wait_for_function("item.textContent.trim() === 'FA-Latest'")
     page.evaluate("toggle('TRANSLATE_OFF')")
     assert page.evaluate("item.textContent") == "Latest"
+    page.evaluate("""() => {
+      document.body.innerHTML = '<p>Slow</p><p>B</p><p>C</p><p id="fast">Fast</p>';
+      window.release = undefined;
+      window.run = toggle('TRANSLATE_ON');
+    }""")
+    page.wait_for_function("document.querySelector('#fast').textContent.trim() === 'FA-Fast'")
+    page.evaluate("release()")
+    page.evaluate("window.run")
     browser.close()
     print("Dynamic text, language routing, removal, reinsertion and stale replies passed")

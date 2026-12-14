@@ -14,9 +14,9 @@
     ".material-icons", ".material-icons-outlined", ".material-icons-round",
     ".material-icons-sharp", ".material-icons-two-tone", '[class*="material-symbols"]'
   ].join(",");
-  const BATCH_NODES = 12;
+  const BATCH_NODES = 3;
   const BATCH_CHARS = 1200;
-  const OBSERVE_DEBOUNCE_MS = 600;
+  const OBSERVE_DEBOUNCE_MS = 150;
 
   const originalTexts = new WeakMap();
   const translatedValue = new WeakMap(); // node -> مقداری که خودمان نوشتیم
@@ -64,15 +64,20 @@
     const gen = generation;
     const requests = inFlight;
     const stats = { total: 0, translated: 0, failed: 0 };
-    let batch = [];
-    let batchChars = 0;
+    let cursor = 0;
 
-    const flush = async () => {
-      if (!batch.length) return;
-      const current = batch;
+    async function translateNextBatch() {
+      const current = [];
+      let chars = 0;
+      while (cursor < nodes.length && current.length < BATCH_NODES && chars < BATCH_CHARS) {
+        const node = nodes[cursor++];
+        if (!node.isConnected || !acceptTextNode(node)) continue;
+        requests.add(node);
+        current.push(node);
+        chars += node.nodeValue.length;
+      }
+      if (!current.length) return;
       const texts = current.map(n => n.nodeValue.trim());
-      batch = [];
-      batchChars = 0;
       let resp;
       try {
         const english = current.map(node => {
@@ -106,21 +111,15 @@
         if (p) p.setAttribute("fa-trans-applied", "");
         stats.translated++;
       });
-    };
+    }
 
-    for (const node of nodes) {
-      if (gen !== generation || !active) break;
-      if (!node.isConnected || !acceptTextNode(node)) continue;
-      inFlight.add(node);
-      batch.push(node);
-      batchChars += node.nodeValue.length;
-      if (batch.length >= BATCH_NODES || batchChars >= BATCH_CHARS) await flush();
+    // Render completed groups without waiting for the slowest group on the page.
+    async function worker() {
+      while (active && gen === generation && cursor < nodes.length) {
+        await translateNextBatch();
+      }
     }
-    if (gen === generation && active) {
-      await flush();
-    } else {
-      batch.forEach(n => inFlight.delete(n));
-    }
+    await Promise.all(Array.from({ length: 4 }, worker));
     return stats;
   }
 
