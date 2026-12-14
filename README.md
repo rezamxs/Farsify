@@ -1,127 +1,80 @@
-# 🌍 Farsify
+# Farsify | فارسی‌فای
 
-[![CI](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml?query=branch%3Amain)
-[![Release](https://img.shields.io/github/v/release/rezamxs/Farsify?sort=semver)](https://github.com/rezamxs/Farsify/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![CI](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rezamxs/Farsify)](https://github.com/rezamxs/Farsify/releases/latest)
+[![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[English](#english) | [فارسی](#فارسی)
+صفحه‌های وب و متن انتخاب‌شده را به فارسی بخوانید. فارسی‌فای ابتدا متن قابل مشاهده را ترجمه می‌کند و با اسکرول سراغ بخش‌های بعدی می‌رود.
 
-<a name="english"></a>
-## English
+Translate web pages and selected text into Persian. Farsify starts with visible content and translates more as you scroll.
 
-A browser extension that translates web pages into **Persian (Farsi)** with one click and renders them in the **Vazirmatn** font, without breaking the page layout.
+**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۱](https://github.com/rezamxs/Farsify/releases/tag/v2.0.1)**
 
-- 🌐 Translates page text to Persian: MyMemory with Google fallback for text marked English, Google auto-detection for other or unknown languages
-- ✒️ Vazirmatn font with proper Persian line-height
-- 🧩 Translates text only — page layout and design stay untouched
-- 🔀 Per-tab on/off toggle in the toolbar popup. Turn it off and the original text is restored
-- 🔄 Keeps translating content that loads later, and re-applies after a reload or navigation within the same site (on a different site, turn it on again from the popup)
-- ⛔ Skips code blocks, form fields, editable areas, and anything marked `translate="no"` / `.notranslate`
-- 💾 Caches up to ~2,000 translations locally to save requests
+| Browser / مرورگر | Download / دریافت 2.0.1 |
+|---|---|
+| Firefox | [firefox-farsify-v2.0.1.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.1/firefox-farsify-v2.0.1.zip) |
+| Chrome, Edge, Brave, Opera | [chrome-farsify-v2.0.1.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.1/chrome-farsify-v2.0.1.zip) |
 
-Visible text is translated first. Scrolling loads nearby text. Progress tracks processed text nodes encountered so far, including failures.
+<a id="persian"></a>
+## راهنمای فارسی
 
-### Download
+### نصب دستی
 
-Latest release: **[v1.2.0](https://github.com/rezamxs/Farsify/releases/tag/v1.2.0)**: `chrome-farsify-v1.2.0.zip` (Chrome, Brave, Edge, Opera) and `firefox-farsify-v1.2.0.zip` (Firefox). All versions are on the [Releases page](https://github.com/rezamxs/Farsify/releases), or [build it from source](#build-from-source).
+۱. بستهٔ مرورگر خود را از جدول بالا دریافت و از حالت فشرده خارج کنید.
 
-The release ZIPs are installed manually (developer mode / temporary add-on), as shown below.
+۲. در فایرفاکس به `about:debugging#/runtime/this-firefox` بروید، **Load Temporary Add-on** را بزنید و فایل `manifest.json` را انتخاب کنید. نصب موقت با بستن و اجرای دوبارهٔ فایرفاکس حذف می‌شود.
 
-### Install (Chrome / Brave / Edge / Opera)
-
-1. Download `chrome-farsify-*.zip` from [Releases](https://github.com/rezamxs/Farsify/releases) and extract it
-2. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`, `opera://extensions`)
-3. Enable **Developer mode**
-4. Click **Load unpacked** and select the extracted folder
-
-### Install (Firefox)
-
-1. Download `firefox-farsify-*.zip` from [Releases](https://github.com/rezamxs/Farsify/releases) and extract it
-2. Open `about:debugging#/runtime/this-firefox`
-3. Click **Load Temporary Add-on** and select the `manifest.json` inside
-
-Requires Firefox 115 or later. Firefox removes temporary add-ons when it restarts, so you need to load it again after each restart.
-
-### Usage
-
-Open a page, click the Farsify icon in the toolbar, and switch on **ترجمه‌ی این صفحه** ("translate this page"). Switch it off to restore the original text.
-
-### Build from source
-
-Needs only Python 3 (standard library, no dependencies):
-
-```bash
-git clone https://github.com/rezamxs/Farsify.git
-cd Farsify
-python3 build.py
-```
-
-Builds two ZIPs into `dist/`: one for Chromium browsers, one for Firefox. Install them the same way as above.
-
-### Privacy
-
-When translation is on, the text of the page is sent to **MyMemory** for English-tagged text and **Google Translate** for fallback or automatic detection to be translated. Don't turn it on for pages with private or sensitive content. The Vazirmatn font files are loaded from the **jsDelivr** CDN, so that CDN sees a request from the page. Translations are cached locally in your browser; the extension collects nothing else and has no analytics.
-
-### License
-
-[MIT](LICENSE)
-
-<a name="فارسی"></a>
-## فارسی
-
-افزونه‌ی مرورگر برای ترجمه‌ی صفحات وب به فارسی با یک کلیک و نمایش آن‌ها با فونت وزیرمتن، بدون تغییر در طراحی و چیدمان سایت.
-
-- ترجمه‌ی متن صفحات به فارسی: برای متن با برچسب انگلیسی ابتدا MyMemory و سپس گوگل، برای سایر زبان‌ها یا زبان نامشخص تشخیص خودکار گوگل
-- فونت وزیرمتن با ارتفاع خط مناسب فارسی
-- فقط متن ترجمه می‌شود؛ چیدمان و طراحی سایت دست‌نخورده می‌ماند
-- کلید روشن/خاموش جدا برای هر تب در پنجره‌ی افزونه؛ با خاموش کردن، متن اصلی برمی‌گردد
-- محتوایی که بعداً به صفحه اضافه می‌شود هم ترجمه می‌شود، و بعد از رفرش یا رفتن به صفحه‌ی دیگری از همان سایت، ترجمه دوباره اعمال می‌شود (در سایت دیگر، دوباره از پنجره‌ی افزونه روشنش کنید)
-- کد، فرم‌ها، بخش‌های قابل ویرایش و هر چیزی که با `translate="no"` یا `.notranslate` علامت خورده ترجمه نمی‌شود تا صفحه خراب نشود
-- تا حدود ۲۰۰۰ ترجمه به‌صورت محلی کش می‌شود تا درخواست‌ها کمتر شوند
-
-ابتدا متن قابل مشاهده ترجمه می‌شود. با اسکرول، متن نزدیک صفحه هم ترجمه می‌شود. درصد پیشرفت مربوط به بخش‌های پردازش‌شده تا این لحظه است و موارد ناموفق جداگانه نمایش داده می‌شوند.
-
-### دانلود
-
-آخرین نسخه: **[v1.2.0](https://github.com/rezamxs/Farsify/releases/tag/v1.2.0)**، شامل `chrome-farsify-v1.2.0.zip` (کروم، بریو، اج، اپرا) و `firefox-farsify-v1.2.0.zip` (فایرفاکس). همه‌ی نسخه‌ها در [صفحه‌ی Releases](https://github.com/rezamxs/Farsify/releases) هستند، یا خودتان از سورس بیلد بگیرید (پایین‌تر).
-
-فایل‌های ZIP نسخه‌ها طبق مراحل زیر به‌صورت دستی نصب می‌شوند (Developer mode در کروم، افزونه‌ی موقت در فایرفاکس).
-
-### نصب در کروم / بریو / اج / اپرا
-
-1. فایل `chrome-farsify-*.zip` را از [Releases](https://github.com/rezamxs/Farsify/releases) دانلود و Extract کنید
-2. به `chrome://extensions` بروید (یا `brave://extensions`، `edge://extensions`، `opera://extensions`)
-3. Developer mode را روشن کنید
-4. Load unpacked را بزنید و پوشه‌ی extract شده را انتخاب کنید
-
-### نصب در فایرفاکس
-
-1. فایل `firefox-farsify-*.zip` را از [Releases](https://github.com/rezamxs/Farsify/releases) دانلود و Extract کنید
-2. به `about:debugging#/runtime/this-firefox` بروید
-3. Load Temporary Add-on را بزنید و فایل `manifest.json` داخل پوشه را انتخاب کنید
-
-به فایرفاکس ۱۱۵ یا جدیدتر نیاز دارد. فایرفاکس افزونه‌های موقت را با بسته شدن مرورگر حذف می‌کند، پس بعد از هر بار اجرای دوباره‌ی فایرفاکس باید دوباره آن را بارگذاری کنید.
+۳. برای کروم به `chrome://extensions` بروید، **Developer mode** را روشن کنید و با **Load unpacked** پوشهٔ حاوی `manifest.json` را انتخاب کنید. در مرورگرهای مبتنی بر کروم همین کار را در صفحهٔ افزونه‌ها انجام دهید.
 
 ### استفاده
 
-صفحه را باز کنید، روی آیکن Farsify در نوار ابزار بزنید و کلید **ترجمه‌ی این صفحه** را روشن کنید. با خاموش کردن کلید، متن اصلی برمی‌گردد.
-
-### بیلد از سورس
-
-فقط به Python 3 نیاز دارد (بدون وابستگی اضافه):
-
-```bash
-git clone https://github.com/rezamxs/Farsify.git
-cd Farsify
-python3 build.py
-```
-
-دو فایل ZIP در پوشه‌ی `dist/` ساخته می‌شود: یکی برای مرورگرهای کرومیومی و یکی برای فایرفاکس.
+- با کلید افزونه یا `Alt+Shift+F` ترجمهٔ تب را روشن و خاموش کنید. با خاموش کردن، متن اصلی برمی‌گردد.
+- برای ترجمهٔ یک عبارت، آن را انتخاب کنید و از منوی راست‌کلیک «ترجمهٔ انتخاب به فارسی» را بزنید. با Esc پنجره بسته می‌شود.
+- در تنظیمات، نمایش دوزبانه یا نمایش اصل متن با حرکت موس را انتخاب کنید. فونت، اندازه، ضخامت، فاصلهٔ خطوط و تم هم قابل تغییرند. در پایان «ذخیره و اعمال تنظیمات» را بزنید.
+- در واژه‌نامه هر خط را به شکل `API = رابط برنامه‌نویسی` بنویسید. حالت برنامه‌نویسی الگوهای رایج کد را حفظ می‌کند. حالت چت هنگام تولید پاسخ کمی صبر می‌کند.
+- درصد پیشرفت مربوط به متن‌های واردشده به صف است و با اسکرول تغییر می‌کند. تعداد موارد ناموفق جدا نمایش داده می‌شود.
 
 ### حریم خصوصی
 
-وقتی ترجمه روشن است، متن صفحه برای ترجمه به **MyMemory** برای متن با برچسب انگلیسی و به **Google Translate** برای تشخیص خودکار یا در صورت خطا فرستاده می‌شود. برای صفحه‌هایی با اطلاعات خصوصی یا حساس ترجمه را روشن نکنید. فایل‌های فونت وزیرمتن از CDN سرویس **jsDelivr** بارگذاری می‌شوند، پس آن CDN یک درخواست از صفحه دریافت می‌کند. ترجمه‌ها فقط به صورت محلی در مرورگر شما کش می‌شوند؛ افزونه اطلاعات دیگری جمع‌آوری نمی‌کند و هیچ ابزار آماری ندارد.
+ترجمهٔ خودکار برای هر سایت با اجازهٔ شما فعال می‌شود. در حالت آنلاین، متن‌های واجد شرایط یا عبارت انتخابی به سرویس ترجمه ارسال می‌شوند. برای صفحات محرمانه از سرویس آنلاین استفاده نکنید. حالت خودکار برای متن با برچسب انگلیسی ابتدا MyMemory و در صورت خطا گوگل را امتحان می‌کند. برای سایر متن‌ها از تشخیص زبان گوگل استفاده می‌کند.
 
-### لایسنس
+حالت محلی به LibreTranslate با پشتیبانی فارسی و بدون کلید روی `127.0.0.1:5000` نیاز دارد. فونت وزیرمتن ممکن است از jsDelivr دریافت شود. متن اصلی و ترجمه در کش محلی مرورگر ذخیره می‌شوند. پاک کردن کش، واژه‌نامه و تنظیمات را حفظ می‌کند.
 
-[MIT](LICENSE)
+<a id="english"></a>
+## English
+
+### Manual installation
+
+Extract the ZIP for your browser from the table above.
+
+- **Firefox** — Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and select the extracted `manifest.json`. Repeat after restarting Firefox.
+- **Chromium browsers** — Open the extensions page, such as `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`.
+
+### Reading and translation
+
+Toggle translation with the toolbar switch or `Alt+Shift+F`. Turn it off to restore the page. Select text and right-click to translate a selection. Press Esc to dismiss the result.
+
+Choose bilingual reading or hover for original text. Adjust the theme, typeface, size, weight and line spacing, then save. Add one glossary entry per line, such as `API = رابط برنامه‌نویسی`. Programming mode preserves common code patterns. Streaming mode waits for a pause in changing text. Progress covers queued text nodes and can change as you scroll.
+
+### Providers and privacy
+
+Automatic translation requires permission for each site. Online translation sends eligible page text or your selection to a provider. Avoid using online translation on sensitive pages.
+
+- **Automatic** uses MyMemory for English-tagged content with Google fallback. Other text uses Google language detection.
+- **Google** detects the source language. **MyMemory** assumes English.
+- **Local** sends translation requests to a separately installed LibreTranslate server at `http://127.0.0.1:5000` with Persian support and no API key. Vazirmatn fonts may still load from jsDelivr.
+
+Source text and translations are cached in browser storage. Clearing the cache preserves settings and the glossary.
+
+### Build and test
+
+Python 3 builds both ZIPs in `dist/`. Node.js 20 runs the translation tests.
+
+```sh
+python3 build.py
+node --test tests/background.test.js
+```
+
+[CI](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml) also exercises the packaged content script and popup in Firefox and Chrome with mocked extension APIs and translation responses.
+
+[MIT license](LICENSE)

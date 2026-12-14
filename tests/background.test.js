@@ -25,7 +25,7 @@ function setup(fails = () => false) {
     }
   });
   vm.runInContext(fs.readFileSync("background.js", "utf8"), context);
-  return { calls, translate: context.translateOne };
+  return { calls, translate: context.translateOne, translateText: context.translateText };
 }
 
 test("long Unicode text survives both providers including its final words", async () => {
@@ -92,4 +92,38 @@ test("parallel chunks keep their order and respect the global network limit", as
   assert.ok(peak > 1);
   await Promise.all(Array.from({ length: 20 }, (_, i) => translate("word" + i, true)));
   assert.equal(peak, 6);
+});
+
+test("glossary and code tokens bypass the translation service", async () => {
+  const {calls, translateText} = setup();
+  const result = await translateText("Use getData() with C++", true, {terms:"C++ = سی‌پلاس‌پلاس",code:true});
+  assert.equal(result, "Use getData() with سی‌پلاس‌پلاس");
+  assert.deepEqual(calls.map(url => url.searchParams.get("q")), ["Use","with"]);
+});
+
+test("explicit engines never silently switch providers", async () => {
+  const {calls, translateText} = setup(() => true);
+  for (const engine of ["google","memory","local"]) {
+    assert.equal(await translateText("hello",true,{engine}),null);
+  }
+  assert.deepEqual(calls.map(url => url.hostname), ["translate.googleapis.com","api.mymemory.translated.net","127.0.0.1"]);
+});
+
+test("only the popup controls settings and only the active origin translates", async () => {
+  const event = {addListener() {}};
+  const browser = {
+    runtime: {id:"test", getURL:path=>"extension://test/"+path, onMessage:event},
+    tabs:{onUpdated:event,onRemoved:event},
+    storage:{session:{get:async()=>({tab_7:"https://example.com"})},local:{get:async()=>({})}}
+  };
+  const ctx = vm.createContext({browser, URL, TextEncoder});
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  const sender = {id:"test",url:"https://example.com/article",tab:{id:7},frameId:0};
+  assert.equal((await ctx.handle({type:"CLEAR_CACHE"},sender)).ok,false);
+  const batch = {type:"TRANSLATE_BATCH",texts:[]};
+  assert.equal((await ctx.handle(batch,sender)).translations.length,0);
+  assert.equal((await ctx.handle(batch,{...sender,url:"https://other.example/"})).ok,false);
+  assert.equal((await ctx.handle(batch,{...sender,frameId:2})).ok,false);
+  const popup = {id:"test",url:browser.runtime.getURL("popup.html")};
+  assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count,0);
 });

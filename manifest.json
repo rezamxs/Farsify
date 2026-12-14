@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Farsify — مترجم فارسی با فونت وزیرمتن",
-  "version": "1.3.0",
+  "version": "2.0.1",
   "description": "ترجمه‌ی خودکار صفحات به فارسی با فونت وزیرمتن و راست‌چین کردن محتوا",
   "permissions": [
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "contextMenus"
   ],
   "host_permissions": [
     "https://api.mymemory.translated.net/*",
@@ -21,5 +22,17 @@
   },
   "icons": {
     "128": "icon.png"
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "commands": {
+    "toggle": {
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
+      "description": "روشن یا خاموش کردن ترجمه"
+    }
   }
 }

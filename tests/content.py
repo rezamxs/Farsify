@@ -16,7 +16,7 @@ with sync_playwright() as playwright:
     page.evaluate("""() => {
       window.calls = [];
       window.browser = {runtime: {
-        onMessage: {addListener(fn) { window.toggle = type =>
+        onMessage: {addListener(fn) { window.listener = fn; window.toggle = type =>
           new Promise(resolve => fn({type}, {}, resolve)); }},
         async sendMessage(msg) {
           calls.push(msg);
@@ -67,5 +67,49 @@ with sync_playwright() as playwright:
     assert page.evaluate("toggle('GET_PROGRESS')")["done"] == 2
     page.evaluate("toggle('TRANSLATE_OFF')")
     assert page.locator("#far").text_content() == "Bottom"
+    page.evaluate("""() => {
+      document.body.innerHTML = '<p>Text</p><pre><span>keep()</span></pre>';
+      window.activate = prefs => new Promise(resolve =>
+        window.listener({type:"TRANSLATE_ON", prefs}, {}, resolve));
+    }""")
+    page.evaluate("activate({dual:true,size:'18'})")
+    assert "Text" in page.locator("p").text_content() and "FA-Text" in page.locator("p").text_content()
+    assert page.locator("pre").text_content() == "keep()"
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    page.evaluate("activate({hover:true})")
+    page.locator("p").hover()
+    assert page.locator("[data-farsify-card]").count() == 1
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    assert page.locator("[data-farsify-card]").count() == 0
+    page.evaluate("""() => {
+      window.send = msg => new Promise(resolve => listener(msg, {}, resolve));
+      document.body.innerHTML = '<div hidden>Private</div><div contenteditable>Draft</div><p>Public</p>';
+      calls.length = 0;
+    }""")
+    assert not page.evaluate("send({type:'TRANSLATE_ON', origin:'https://other.example'})")["ok"]
+    page.evaluate("toggle('TRANSLATE_ON')")
+    assert page.evaluate("calls.flatMap(c => c.texts)") == ["Public"]
+    page.evaluate("document.querySelector('[hidden]').hidden = false")
+    page.wait_for_function("document.body.innerText.includes('FA-Private')")
+    page.evaluate("send({type:'SELECTION_START',id:'first'})")
+    page.keyboard.press("Escape")
+    page.evaluate("send({type:'SELECTION',id:'first',text:'obsolete'})")
+    assert page.locator("[data-farsify-card]").count() == 0
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    popup = browser.new_page()
+    popup.add_init_script("""window.saved = {};
+      window.browser = {
+        tabs: {query: async () => [{id:1,url:"https://example.com"}], sendMessage:async()=>({active:true,total:4,done:2})},
+        storage: {local:{get:async()=>window.saved,set:async data=>Object.assign(window.saved,data)}},
+        runtime: {sendMessage:async()=>({on:true,ok:true,count:0,bytes:0})}
+      };""")
+    popup.goto((script.parent / "popup.html").resolve().as_uri())
+    popup.wait_for_function("!document.querySelector('#toggle').disabled")
+    popup.wait_for_function("document.querySelector('#progress').value === 2")
+    popup.check("#dual")
+    popup.select_option("#theme","dark")
+    popup.click("#save")
+    popup.wait_for_function("window.saved.prefs?.dual === true")
+    assert popup.evaluate("window.saved.prefs.theme") == "dark"
     browser.close()
     print("Dynamic text, language routing, removal, reinsertion and stale replies passed")
