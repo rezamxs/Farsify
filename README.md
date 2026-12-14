@@ -19,6 +19,8 @@ A browser extension that translates web pages into **Persian (Farsi)** with one 
 - ⛔ Skips code blocks, form fields, editable areas, and anything marked `translate="no"` / `.notranslate`
 - 💾 Caches up to ~2,000 translations locally to save requests
 
+Visible text is translated first. Scrolling loads nearby text. Progress tracks processed text nodes encountered so far, including failures.
+
 ### Download
 
 Latest release: **[v1.2.0](https://github.com/rezamxs/Farsify/releases/tag/v1.2.0)**: `chrome-farsify-v1.2.0.zip` (Chrome, Brave, Edge, Opera) and `firefox-farsify-v1.2.0.zip` (Firefox). All versions are on the [Releases page](https://github.com/rezamxs/Farsify/releases), or [build it from source](#build-from-source).
@@ -76,6 +78,8 @@ When translation is on, the text of the page is sent to **MyMemory** for English
 - محتوایی که بعداً به صفحه اضافه می‌شود هم ترجمه می‌شود، و بعد از رفرش یا رفتن به صفحه‌ی دیگری از همان سایت، ترجمه دوباره اعمال می‌شود (در سایت دیگر، دوباره از پنجره‌ی افزونه روشنش کنید)
 - کد، فرم‌ها، بخش‌های قابل ویرایش و هر چیزی که با `translate="no"` یا `.notranslate` علامت خورده ترجمه نمی‌شود تا صفحه خراب نشود
 - تا حدود ۲۰۰۰ ترجمه به‌صورت محلی کش می‌شود تا درخواست‌ها کمتر شوند
+
+ابتدا متن قابل مشاهده ترجمه می‌شود. با اسکرول، متن نزدیک صفحه هم ترجمه می‌شود. درصد پیشرفت مربوط به بخش‌های پردازش‌شده تا این لحظه است و موارد ناموفق جداگانه نمایش داده می‌شوند.
 
 ### دانلود
 
