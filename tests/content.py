@@ -81,15 +81,31 @@ with sync_playwright() as playwright:
     assert page.locator("[data-farsify-card]").count() == 1
     page.evaluate("toggle('TRANSLATE_OFF')")
     assert page.locator("[data-farsify-card]").count() == 0
+    page.evaluate("""() => {
+      window.send = msg => new Promise(resolve => listener(msg, {}, resolve));
+      document.body.innerHTML = '<div hidden>Private</div><div contenteditable>Draft</div><p>Public</p>';
+      calls.length = 0;
+    }""")
+    assert not page.evaluate("send({type:'TRANSLATE_ON', origin:'https://other.example'})")["ok"]
+    page.evaluate("toggle('TRANSLATE_ON')")
+    assert page.evaluate("calls.flatMap(c => c.texts)") == ["Public"]
+    page.evaluate("document.querySelector('[hidden]').hidden = false")
+    page.wait_for_function("document.body.innerText.includes('FA-Private')")
+    page.evaluate("send({type:'SELECTION_START',id:'first'})")
+    page.keyboard.press("Escape")
+    page.evaluate("send({type:'SELECTION',id:'first',text:'obsolete'})")
+    assert page.locator("[data-farsify-card]").count() == 0
+    page.evaluate("toggle('TRANSLATE_OFF')")
     popup = browser.new_page()
     popup.add_init_script("""window.saved = {};
       window.browser = {
-        tabs: {query: async () => [{id:1,url:"https://example.com"}]},
+        tabs: {query: async () => [{id:1,url:"https://example.com"}], sendMessage:async()=>({active:true,total:4,done:2})},
         storage: {local:{get:async()=>window.saved,set:async data=>Object.assign(window.saved,data)}},
-        runtime: {sendMessage:async()=>({on:false,count:0,bytes:0})}
+        runtime: {sendMessage:async()=>({on:true,ok:true,count:0,bytes:0})}
       };""")
     popup.goto((script.parent / "popup.html").resolve().as_uri())
     popup.wait_for_function("!document.querySelector('#toggle').disabled")
+    popup.wait_for_function("document.querySelector('#progress').value === 2")
     popup.check("#dual")
     popup.select_option("#theme","dark")
     popup.click("#save")

@@ -108,3 +108,22 @@ test("explicit engines never silently switch providers", async () => {
   }
   assert.deepEqual(calls.map(url => url.hostname), ["translate.googleapis.com","api.mymemory.translated.net","127.0.0.1"]);
 });
+
+test("only the popup controls settings and only the active origin translates", async () => {
+  const event = {addListener() {}};
+  const browser = {
+    runtime: {id:"test", getURL:path=>"extension://test/"+path, onMessage:event},
+    tabs:{onUpdated:event,onRemoved:event},
+    storage:{session:{get:async()=>({tab_7:"https://example.com"})},local:{get:async()=>({})}}
+  };
+  const ctx = vm.createContext({browser, URL, TextEncoder});
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  const sender = {id:"test",url:"https://example.com/article",tab:{id:7},frameId:0};
+  assert.equal((await ctx.handle({type:"CLEAR_CACHE"},sender)).ok,false);
+  const batch = {type:"TRANSLATE_BATCH",texts:[]};
+  assert.equal((await ctx.handle(batch,sender)).translations.length,0);
+  assert.equal((await ctx.handle(batch,{...sender,url:"https://other.example/"})).ok,false);
+  assert.equal((await ctx.handle(batch,{...sender,frameId:2})).ok,false);
+  const popup = {id:"test",url:browser.runtime.getURL("popup.html")};
+  assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count,0);
+});

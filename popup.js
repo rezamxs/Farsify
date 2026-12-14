@@ -9,8 +9,7 @@ function follow(tabId) {
   async function refresh() {
     if (request !== revision || !toggle.checked) return;
     try {
-      await settings(tab);
-    const state = await api.tabs.sendMessage(tabId, { type: "GET_PROGRESS" });
+      const state = await api.tabs.sendMessage(tabId, { type: "GET_PROGRESS" });
       if (request !== revision || !state?.active || !state.total) return;
       bar.hidden = false;
       bar.max = state.total;
@@ -38,7 +37,7 @@ async function init() {
     toggle.checked = !!state?.on;
     if (toggle.checked) follow(tabId);
     toggle.addEventListener("change", () => update(tabId));
-    toggle.disabled = false;
+    toggle.disabled = !/^https?:/.test(tab.url);
   } catch {
     statusLabel.textContent = "خطا در دریافت وضعیت صفحه";
   }
@@ -53,7 +52,14 @@ async function update(tabId) {
   statusLabel.textContent = on ? "در حال ترجمه…" : "";
   try {
     const res = await api.runtime.sendMessage({ type: "SET_STATE", tabId, on });
-    if (request !== revision || !on) return;
+    if (request !== revision) return;
+    if (res?.ok === false && !res.active) {
+      toggle.checked = !on;
+      clearInterval(timer);
+      statusLabel.textContent = "تغییر وضعیت صفحه انجام نشد";
+      return;
+    }
+    if (!on) return;
     if (!res?.ok) {
       statusLabel.textContent = "خطا در ترجمه";
       return;
@@ -61,7 +67,11 @@ async function update(tabId) {
     statusLabel.textContent = res.failed ? "بخشی از متن ترجمه نشد" : "✓ ترجمه انجام شد";
 
   } catch {
-    if (request === revision) statusLabel.textContent = "خطا در ارتباط با افزونه";
+    if (request === revision) {
+      clearInterval(timer);
+      toggle.checked = !on;
+      statusLabel.textContent = "خطا در ارتباط با افزونه";
+    }
   }
 }
 
@@ -89,17 +99,42 @@ async function settings(tab) {
   el("auto").checked = !!saved[siteKey];
   el("auto").onchange = async () => {
     const on = el("auto").checked;
+    el("auto").disabled = true;
     try {
       if (on && !await api.permissions.request({origins:[url.protocol + "//" + url.hostname + "/*"]})) throw Error();
       await api.storage.local.set({[siteKey]:on});
+      if (!on) {
+        await api.runtime.sendMessage({type:"FORGET_SITE",origin:url.origin});
+        const origin = url.protocol + "//" + url.hostname + "/*";
+        const all = await api.storage.local.get(null);
+        const shared = Object.keys(all).some(key => {
+          if (!key.startsWith("site:") || !all[key]) return false;
+          const other = new URL(key.slice(5));
+          return other.hostname === url.hostname && other.protocol === url.protocol;
+        });
+        if (!shared && url.hostname !== "127.0.0.1" &&
+            !api.runtime.getManifest().host_permissions.includes(origin)) {
+          await api.permissions.remove({origins:[origin]}).catch(() => false);
+        }
+        if (toggle.checked) {
+          toggle.checked = false;
+          await update(tab.id);
+        }
+      }
       el("notice").textContent = "از بارگذاری بعدی سایت اعمال می‌شود.";
     } catch {
       el("auto").checked = !on;
       el("notice").textContent = "اجازهٔ دسترسی به سایت داده نشد.";
+    } finally {
+      el("auto").disabled = false;
     }
   };
   async function cache(type) {
     const info = await api.runtime.sendMessage({type});
+    if (!Number.isFinite(info?.count)) {
+      el("usage").textContent = "خطا در دسترسی به کش";
+      return;
+    }
     el("usage").textContent = info.count + " مورد · " + Math.ceil(info.bytes / 1024) + " کیلوبایت";
   }
   el("clear").onclick = () => cache("CLEAR_CACHE");

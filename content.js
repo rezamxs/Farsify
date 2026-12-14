@@ -25,8 +25,10 @@
   let prefs = {};
   let card;
   let pinned = false;
+  let selectionId;
 
   function dismiss() {
+    selectionId = undefined;
     card?.remove();
     card = null;
     pinned = false;
@@ -97,7 +99,10 @@
     const parent = node.parentElement;
     if (!parent) return false;
     if (SKIP_TAGS.has(parent.tagName)) return false;
-    if (parent.closest(SKIP_SELECTOR)) return false;
+    if (parent.closest(SKIP_SELECTOR) || parent.isContentEditable) return false;
+    if (parent.closest("[hidden], [inert], [aria-hidden=true], select, option")) return false;
+    const style = getComputedStyle(parent);
+    if (style.visibility !== "visible" || !parent.getClientRects().length) return false;
     if (inFlight.has(node) || isAlreadyTranslated(node)) return false;
     const t = node.nodeValue.trim();
     if (!t || !/[A-Za-z\u00C0-\u024F]/.test(t)) return false; // فقط متن دارای حروف لاتین
@@ -163,7 +168,7 @@
         stats.total++;
         const t = translations[i];
         // اگر صفحه در این فاصله متن نود را عوض کرده، دست نمی‌زنیم
-        if (!node.isConnected) return;
+        if (!node.isConnected || !acceptTextNode(node)) return;
         if (node.nodeValue.trim() !== texts[i]) {
           queueRoot(node);
           return;
@@ -231,7 +236,11 @@
   }
 
   // ---- ترجمه‌ی محتوای تازه (SPA، اسکرول بی‌نهایت و ...) ----
+  let streamDeadline;
   function processPending() {
+    clearTimeout(streamDeadline);
+    clearTimeout(debounceTimer);
+    streamDeadline = null;
     debounceTimer = null;
     if (!active) { pendingRoots.clear(); return; }
     const nodes = [];
@@ -244,6 +253,7 @@
 
   function queueRoot(root) {
     pendingRoots.add(root);
+    if (prefs.stream && !streamDeadline) streamDeadline = setTimeout(processPending, 4500);
     if (prefs.stream) clearTimeout(debounceTimer);
     if (prefs.stream || !debounceTimer) {
       debounceTimer = setTimeout(processPending, prefs.stream ? 1100 : OBSERVE_DEBOUNCE_MS);
@@ -268,7 +278,9 @@
     if (observer || !document.body) return;
     observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
-        if (m.type === "childList") {
+        if (m.type === "attributes") {
+          queueRoot(m.target);
+        } else if (m.type === "childList") {
           m.removedNodes.forEach(node => {
             if (!node.isConnected) {
               if (node.nodeType === Node.ELEMENT_NODE) {
@@ -285,12 +297,17 @@
         }
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observer.observe(document.body, {
+      childList:true, subtree:true, characterData:true, attributes:true,
+      attributeFilter:["hidden","inert","aria-hidden","open","contenteditable","translate"]
+    });
   }
 
   function stopObserver() {
     if (observer) observer.disconnect();
     observer = null;
+    clearTimeout(streamDeadline);
+    streamDeadline = null;
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = null;
     pendingRoots.clear();
@@ -331,6 +348,7 @@
 
   function turnOff() {
     active = false;
+    fullRun = null;
     generation++;
     inFlight = new WeakSet();
     dismiss();
@@ -345,8 +363,14 @@
   }
 
   api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (msg.type === "SELECTION") {
-      showCard(msg.text);
+    if (msg.origin && msg.origin !== location.origin) {
+      sendResponse({ok:false});
+    } else if (msg.type === "SELECTION_START") {
+      showCard("در حال ترجمه…");
+      selectionId = msg.id;
+      sendResponse({ok:true});
+    } else if (msg.type === "SELECTION") {
+      if (selectionId && msg.id === selectionId) showCard(msg.text);
       sendResponse({ok:true});
     } else if (msg.type === "GET_PROGRESS") {
       sendResponse({ active, ...progress });
@@ -357,7 +381,7 @@
       turnOn().then((stats) => {
         // اگر متنی برای ترجمه بود ولی هیچ‌کدام ترجمه نشد، یعنی خطا
         const ok = stats.total === 0 || stats.translated > 0;
-        sendResponse({ ok, ...stats });
+        sendResponse({ ok, active, ...stats });
       }).catch((e) => {
         console.error(e);
         sendResponse({ ok: false, error: String(e && e.message || e) });

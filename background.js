@@ -3,7 +3,7 @@ const api = globalThis.browser ?? chrome;
 async function myMemory(text) {
   const url = "https://api.mymemory.translated.net/get?q=" +
     encodeURIComponent(text) + "&langpair=en|fa";
-  const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+  const res = await fetch(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error("MyMemory HTTP error");
   const data = await res.json();
   const t = data?.responseData?.translatedText;
@@ -16,7 +16,7 @@ async function myMemory(text) {
 async function google(text) {
   const url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fa&dt=t&q=" +
     encodeURIComponent(text);
-  const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+  const res = await fetch(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error("Google HTTP error");
   const data = await res.json();
   const joined = (data[0] || []).map(s => s[0]).join("");
@@ -104,7 +104,7 @@ let available = 6;
 
 async function localTranslate(q) {
   const response = await fetch("http://127.0.0.1:5000/translate", {
-    method: "POST", headers: {"Content-Type":"application/json"},
+    redirect:"error", credentials:"omit", method: "POST", headers: {"Content-Type":"application/json"},
     body: JSON.stringify({q, source:"auto", target:"fa", format:"text"}),
     signal: AbortSignal.timeout(30000)
   });
@@ -194,7 +194,19 @@ async function translateText(text, english, prefs) {
   return fragments.join("");
 }
 
-async function setPage(tabId, on) {
+const tabActions = new Map();
+
+async function setPage(tabId, on, expectedOrigin) {
+  const action = Symbol();
+  tabActions.set(tabId, action);
+  try {
+    return await applyPage(tabId, on, expectedOrigin, action);
+  } finally {
+    if (tabActions.get(tabId) === action) tabActions.delete(tabId);
+  }
+}
+
+async function applyPage(tabId, on, expectedOrigin, action) {
   const key = "tab_" + tabId;
   if (!on) {
     await api.storage.session.remove(key);
@@ -203,10 +215,21 @@ async function setPage(tabId, on) {
   }
   const tab = await api.tabs.get(tabId);
   if (!/^https?:/.test(tab.url)) throw Error("Unsupported tab");
+  const origin = new URL(tab.url).origin;
+  if (expectedOrigin && expectedOrigin !== origin) return {ok:false};
   const {prefs = {}} = await api.storage.local.get("prefs");
   await api.scripting.executeScript({target:{tabId},files:["font.js","content.js"]});
-  await api.storage.session.set({[key]:new URL(tab.url).origin});
-  return api.tabs.sendMessage(tabId, {type:"TRANSLATE_ON", prefs});
+  if (tabActions.get(tabId) !== action) return {ok:false};
+  await api.storage.session.set({[key]:origin});
+  if (tabActions.get(tabId) !== action) return {ok:false};
+  try {
+    const result = await api.tabs.sendMessage(tabId, {type:"TRANSLATE_ON", prefs, origin});
+    if (!result?.active) throw Error("Page changed");
+    return result;
+  } catch (error) {
+    if (tabActions.get(tabId) === action) await api.storage.session.remove(key);
+    throw error;
+  }
 }
 
 async function enabled(id, url) {
@@ -223,10 +246,13 @@ api.tabs.onUpdated.addListener(async (id, info, tab) => {
   }
   const site = "site:" + new URL(tab.url).origin;
   if (await enabled(id,tab.url) || (await api.storage.local.get(site))[site]) {
-    await setPage(id,true).catch(() => {});
+    await setPage(id,true,new URL(tab.url).origin).catch(() => {});
   } else await api.storage.session.remove("tab_" + id);
 });
-api.tabs.onRemoved.addListener(id => api.storage.session.remove("tab_" + id));
+api.tabs.onRemoved.addListener(id => {
+  tabActions.delete(id);
+  api.storage.session.remove("tab_" + id);
+});
 
 api.commands?.onCommand.addListener(async (command, tab) => {
   if (command !== "toggle") return;
@@ -238,15 +264,32 @@ api.runtime.onInstalled?.addListener(() => {
   api.contextMenus.create({id:"persian",title:"ترجمهٔ انتخاب به فارسی",contexts:["selection"]});
 });
 api.contextMenus?.onClicked.addListener(async (info,tab) => {
-  if (info.menuItemId !== "persian" || !info.selectionText) return;
-  const {prefs = {}} = await api.storage.local.get("prefs");
-  await api.scripting.executeScript({target:{tabId:tab.id},files:["content.js"]});
-  await api.tabs.sendMessage(tab.id,{type:"SELECTION",text:"در حال ترجمه…"});
-  const text = await translateText(info.selectionText,false,prefs);
-  await api.tabs.sendMessage(tab.id,{type:"SELECTION",text:text || "ترجمه انجام نشد"});
+  if (info.menuItemId !== "persian" || !info.selectionText || !/^https?:/.test(tab.url)) return;
+  const origin = new URL(tab.url).origin;
+  const id = crypto.randomUUID();
+  try {
+    await api.scripting.executeScript({target:{tabId:tab.id},files:["content.js"]});
+    const reply = await api.tabs.sendMessage(tab.id,{type:"SELECTION_START",id,origin});
+    if (!reply?.ok) return;
+    const {prefs = {}} = await api.storage.local.get("prefs");
+    const text = await translateText(info.selectionText,false,prefs).catch(() => null);
+    await api.tabs.sendMessage(tab.id,{type:"SELECTION",id,origin,text:text || "ترجمه انجام نشد"});
+  } catch {
+    // The tab may have navigated or closed before the response arrived.
+  }
 });
 
-async function handle(msg) {
+async function handle(msg, sender) {
+  if (sender.id !== api.runtime.id) return {ok:false};
+  if (msg.type !== "TRANSLATE_BATCH" && sender.url !== api.runtime.getURL("popup.html")) {
+    return {ok:false};
+  }
+  if (msg.type === "FORGET_SITE") {
+    const session = await api.storage.session.get(null);
+    const keys = Object.keys(session).filter(k => k.startsWith("tab_") && session[k] === msg.origin);
+    await Promise.all(keys.map(k => setPage(Number(k.slice(4)), false)));
+    return {ok:true};
+  }
   if (msg.type === "GET_STATE") {
     const tab = await api.tabs.get(msg.tabId);
     return {on:await enabled(msg.tabId,tab.url)};
@@ -254,6 +297,7 @@ async function handle(msg) {
   if (msg.type === "SET_STATE") return setPage(msg.tabId,msg.on);
   if (msg.type === "TRANSLATE_BATCH") {
     const {prefs = {}} = await api.storage.local.get("prefs");
+    if (!sender.tab || sender.frameId !== 0 || !await enabled(sender.tab.id,sender.url)) return {ok:false};
     const translations = await Promise.all(msg.texts.map((text,i) => translateText(text,!!msg.english?.[i],prefs)));
     return {translations};
   }
@@ -271,6 +315,6 @@ async function handle(msg) {
 }
 
 api.runtime.onMessage.addListener((msg, sender, respond) => {
-  handle(msg).then(respond, () => respond({ok:false}));
+  handle(msg, sender).then(respond, () => respond({ok:false}));
   return true;
 });

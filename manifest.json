@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Farsify — مترجم فارسی با فونت وزیرمتن",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "ترجمه‌ی خودکار صفحات به فارسی با فونت وزیرمتن و راست‌چین کردن محتوا",
   "permissions": [
     "storage",
