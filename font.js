@@ -25,7 +25,7 @@
     html[data-farsify-size] [fa-trans-applied] { font-size:var(--farsify-size) !important; }
     html[data-farsify-weight] [fa-trans-applied] { font-weight:var(--farsify-weight) !important; }
     /* فقط متن‌های تازه ترجمه‌شده راست‌چین می‌شوند، نه چیدمان صفحه */
-    html[fa-trans="on"] [fa-trans-applied]:not(table, tr, nav, ul, ol, body, [role="menu"]) {
+    html[fa-trans="on"]:not([data-farsify-dual]) [fa-trans-applied]:not(table, tr, nav, ul, ol, body, [role="menu"]) {
       direction: rtl !important;
       unicode-bidi: isolate !important;
       text-align: start !important;

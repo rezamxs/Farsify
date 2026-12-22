@@ -36,9 +36,9 @@ Translate web pages and selected text into Persian. Farsify starts with visible 
 
 ### حریم خصوصی
 
-ترجمهٔ خودکار برای هر سایت با اجازهٔ شما فعال می‌شود. در حالت آنلاین، متن‌های واجد شرایط یا عبارت انتخابی به سرویس ترجمه ارسال می‌شوند. برای صفحات محرمانه از سرویس آنلاین استفاده نکنید. حالت خودکار برای متن با برچسب انگلیسی ابتدا MyMemory و در صورت خطا گوگل را امتحان می‌کند. برای سایر متن‌ها از تشخیص زبان گوگل استفاده می‌کند.
+ترجمهٔ خودکار برای هر سایت با اجازهٔ شما فعال می‌شود. در حالت آنلاین، متن‌های واجد شرایط یا عبارت انتخابی به سرویس ترجمه ارسال می‌شوند. برای صفحات محرمانه از سرویس آنلاین استفاده نکنید. حالت خودکار برای متن با برچسب انگلیسی ابتدا MyMemory و در صورت خطا گوگل را امتحان می‌کند. برای سایر متن‌ها از تشخیص زبان گوگل استفاده می‌کند. مسیر گوگل (`translate.googleapis.com`) غیررسمی است و ممکن است بدون اعلام قبلی محدود یا تغییر کند. محتوای `iframe`ها و متن‌های دارای الفبای عربی/فارسی (برای جلوگیری از ترجمهٔ دوبارهٔ فارسی) نادیده گرفته می‌شوند و حالت برنامه‌نویسی کلمات تمام‌بزرگ را هم حفظ می‌کند.
 
-حالت محلی به LibreTranslate با پشتیبانی فارسی و بدون کلید روی `127.0.0.1:5000` نیاز دارد. فونت وزیرمتن ممکن است از jsDelivr دریافت شود. متن اصلی و ترجمه در کش محلی مرورگر ذخیره می‌شوند. پاک کردن کش، واژه‌نامه و تنظیمات را حفظ می‌کند.
+حالت محلی به LibreTranslate با پشتیبانی فارسی و بدون کلید روی `127.0.0.1:5000` نیاز دارد. فونت وزیرمتن ممکن است از jsDelivr دریافت شود و در حالت آفلاین یا صفحات با CSP سخت‌گیرانه بارگذاری نشود. متن اصلی و ترجمه در کش محلی مرورگر ذخیره می‌شوند (سقف ۲۰۰۰ مورد و ۴ مگابایت). پاک کردن کش، واژه‌نامه و تنظیمات را حفظ می‌کند.
 
 <a id="english"></a>
 ## English
@@ -61,10 +61,10 @@ Choose bilingual reading or hover for original text. Adjust the theme, typeface,
 Automatic translation requires permission for each site. Online translation sends eligible page text or your selection to a provider. Avoid using online translation on sensitive pages.
 
 - **Automatic** uses MyMemory for English-tagged content with Google fallback. Other text uses Google language detection.
-- **Google** detects the source language. **MyMemory** assumes English.
-- **Local** sends translation requests to a separately installed LibreTranslate server at `http://127.0.0.1:5000` with Persian support and no API key. Vazirmatn fonts may still load from jsDelivr.
+- **Google** detects the source language via the unofficial `translate.googleapis.com` endpoint, which may rate-limit or change without notice. **MyMemory** assumes English.
+- **Local** sends translation requests to a separately installed LibreTranslate server at `http://127.0.0.1:5000` with Persian support and no API key. Vazirmatn fonts may still load from jsDelivr (unless blocked by CSP or offline).
 
-Source text and translations are cached in browser storage. Clearing the cache preserves settings and the glossary.
+Embedded `<iframe>` content and Arabic-script text (to avoid re-translating Persian) are skipped. Programming mode also preserves ALL-CAPS words. Source text and translations are cached in browser storage (up to 2,000 entries and 4 MB). Clearing the cache preserves settings and the glossary.
 
 ### Build and test
 

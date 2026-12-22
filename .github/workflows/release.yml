@@ -9,13 +9,57 @@ permissions:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax-check JavaScript
+        run: |
+          set -e
+          find . -name '*.js' -not -path './node_modules/*' -not -path './dist/*' -print0 \
+            | xargs -0 -n1 sh -c 'echo "node --check $0" && node --check "$0"'
+
+      - name: Verify manifest version matches tag
+        run: |
+          python3 - <<'PY'
+          import json, os
+          version = json.load(open("manifest.json", encoding="utf-8"))["version"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          assert tag == f"v{version}", f"tag {tag} != v{version}"
+          print(f"version OK: {version}")
+          PY
+
       - name: Build extension packages
         run: python3 build.py
+
+      - name: Test translation and caching
+        run: node --test tests/background.test.js
+
+      - name: Exercise packaged content script in Firefox
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps firefox
+          python3 tests/content.py
+
+      - name: Exercise packaged content script in Google Chrome
+        run: CHROMIUM="$(command -v google-chrome)" python3 tests/content.py
+
+      - name: Verify built ZIPs
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c 'import json; print(json.load(open("manifest.json", encoding="utf-8"))["version"])')"
+          for browser in chrome firefox; do
+            file="dist/$browser-farsify-v$VERSION.zip"
+            unzip -tq "$file"
+            unzip -p "$file" manifest.json | jq -e --arg v "$VERSION" '.version == $v'
+            unzip -l "$file" | grep -q 'LICENSE'
+          done
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
