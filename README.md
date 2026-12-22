@@ -8,12 +8,12 @@
 
 Translate web pages and selected text into Persian. Farsify starts with visible content and translates more as you scroll.
 
-**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۱](https://github.com/rezamxs/Farsify/releases/tag/v2.0.1)**
+**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۲](https://github.com/rezamxs/Farsify/releases/tag/v2.0.2)**
 
-| Browser / مرورگر | Download / دریافت 2.0.1 |
+| Browser / مرورگر | Download / دریافت 2.0.2 |
 |---|---|
-| Firefox | [firefox-farsify-v2.0.1.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.1/firefox-farsify-v2.0.1.zip) |
-| Chrome, Edge, Brave, Opera | [chrome-farsify-v2.0.1.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.1/chrome-farsify-v2.0.1.zip) |
+| Firefox | [firefox-farsify-v2.0.2.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.2/firefox-farsify-v2.0.2.zip) |
+| Chrome, Edge, Brave, Opera | [chrome-farsify-v2.0.2.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.2/chrome-farsify-v2.0.2.zip) |
 
 <a id="persian"></a>
 ## راهنمای فارسی
@@ -33,6 +33,13 @@ Translate web pages and selected text into Persian. Farsify starts with visible 
 - در تنظیمات، نمایش دوزبانه یا نمایش اصل متن با حرکت موس را انتخاب کنید. فونت، اندازه، ضخامت، فاصلهٔ خطوط و تم هم قابل تغییرند. در پایان «ذخیره و اعمال تنظیمات» را بزنید.
 - در واژه‌نامه هر خط را به شکل `API = رابط برنامه‌نویسی` بنویسید. حالت برنامه‌نویسی الگوهای رایج کد را حفظ می‌کند. حالت چت هنگام تولید پاسخ کمی صبر می‌کند.
 - درصد پیشرفت مربوط به متن‌های واردشده به صف است و با اسکرول تغییر می‌کند. تعداد موارد ناموفق جدا نمایش داده می‌شود.
+
+### تغییرات ۲.۰.۲
+
+- اصلاح تطبیق واژه‌نامه با مرز واژه و اولویت دادن به الگوهای کد و دامنه تا کلمات و آدرس‌های اینترنتی خراب نشوند.
+- پشتیبانی از زبان‌های غیرلاتین (مثل روسی، چینی، ژاپنی و کره‌ای) و المان‌های `display: contents` همراه با حفظ فاصله‌های متن اصلی و جداسازی جهت در حالت دوزبانه.
+- افزودن سقف حجم ۴ مگابایتی به کش محلی، بهبود همزمانی و پایداری ترجمه (شامل LibreTranslate محلی) و اصلاح خطای کاذب کلمهٔ `invalid` در MyMemory.
+- رفع چشمک‌زدن کارت پیش‌نمایش روی عناصر تو‌در‌تو، اصلاح پیام‌های خطا و دسترس‌پذیری پاپ‌آپ و افزودن `LICENSE` به هر دو بستهٔ ZIP.
 
 ### حریم خصوصی
 
@@ -55,6 +62,13 @@ Extract the ZIP for your browser from the table above.
 Toggle translation with the toolbar switch or `Alt+Shift+F`. Turn it off to restore the page. Select text and right-click to translate a selection. Press Esc to dismiss the result.
 
 Choose bilingual reading or hover for original text. Adjust the theme, typeface, size, weight and line spacing, then save. Add one glossary entry per line, such as `API = رابط برنامه‌نویسی`. Programming mode preserves common code patterns. Streaming mode waits for a pause in changing text. Progress covers queued text nodes and can change as you scroll.
+
+### What's new in 2.0.2
+
+- Fix glossary word boundaries and run code, URL and domain patterns before glossary terms so partial keys cannot corrupt ordinary words or domains.
+- Support non-Latin scripts (such as Cyrillic, CJK and Korean) and `display: contents` elements, preserve leading/trailing whitespace, and isolate text direction in bilingual mode.
+- Add a 4 MB byte cap to local translation caching, improve concurrency and retry handling (including local LibreTranslate), and avoid false-positive `invalid` rejections in MyMemory.
+- Fix hover card flicker on nested elements, tighten popup error/accessibility handling, and bundle `LICENSE` in both ZIP packages.
 
 ### Providers and privacy
 
