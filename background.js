@@ -1,13 +1,28 @@
 const api = globalThis.browser ?? chrome;
 
+async function fetchWithRetry(url, init) {
+  const res = await fetch(url, init);
+  if (res.status === 429 || (res.status >= 500 && res.status < 600)) {
+    const waitMs = Math.min(2000, Math.max(200, Number(res.headers?.get?.("Retry-After")) * 1000 || 400));
+    await new Promise(resolve => setTimeout(resolve, waitMs));
+    return fetch(url, init);
+  }
+  return res;
+}
+
 async function myMemory(text) {
   const url = "https://api.mymemory.translated.net/get?q=" +
     encodeURIComponent(text) + "&langpair=en|fa";
-  const res = await fetch(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
+  const res = await fetchWithRetry(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error("MyMemory HTTP error");
   const data = await res.json();
   const t = data?.responseData?.translatedText;
-  if (Number(data?.responseStatus ?? 200) !== 200 || !t?.trim() || /MYMEMORY WARNING|INVALID/i.test(t)) {
+  if (
+    Number(data?.responseStatus ?? 200) !== 200 ||
+    typeof t !== "string" ||
+    !t.trim() ||
+    /^(?:MYMEMORY WARNING|INVALID (?:LANGUAGE PAIR|QUERY|EMAIL))/i.test(t)
+  ) {
     throw new Error("MyMemory translation failed");
   }
   return t;
@@ -16,10 +31,11 @@ async function myMemory(text) {
 async function google(text) {
   const url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fa&dt=t&q=" +
     encodeURIComponent(text);
-  const res = await fetch(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
+  const res = await fetchWithRetry(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error("Google HTTP error");
   const data = await res.json();
-  const joined = (data[0] || []).map(s => s[0]).join("");
+  const segments = Array.isArray(data?.[0]) ? data[0] : [];
+  const joined = segments.map(s => (Array.isArray(s) && typeof s[0] === "string" ? s[0] : "")).join("");
   if (!joined.trim()) throw new Error("Google translation failed");
   return joined;
 }
@@ -40,37 +56,50 @@ function* chunks(text, limit) {
       end += char.length;
       if (/\s/u.test(char)) boundary = end;
     }
-    if (end < text.length && boundary > start) end = boundary;
+    if (end === start) end += String.fromCodePoint(text.codePointAt(start)).length;
+    else if (end < text.length && boundary > start) end = boundary;
     yield text.slice(start, end);
     start = end;
   }
 }
 
-// ---- کش ترجمه: Map در حافظه + api.storage.local (حداکثر ~۲۰۰۰ مورد) ----
+// ---- کش ترجمه: Map در حافظه + api.storage.local (حداکثر ۲۰۰۰ مورد و ۴ مگابایت) ----
 const CACHE_KEY = "translation_cache_v2";
 const CACHE_MAX = 2000;
+const CACHE_MAX_BYTES = 4 * 1024 * 1024;
+const cacheEncoder = new TextEncoder();
 const cache = new Map(); // متن اصلی → ترجمه (ترتیب درج = قدیمی‌ترین اول)
+let cacheBytes = 0;
 let cacheLoaded = null;
 let persistTimer = null;
+
+function entryBytes(k, v) {
+  return cacheEncoder.encode(k).length + cacheEncoder.encode(v).length + 6;
+}
 
 function loadCache() {
   if (!cacheLoaded) {
     cacheLoaded = api.storage.local.get(CACHE_KEY).then((st) => {
       const saved = st[CACHE_KEY];
-      if (saved && typeof saved === "object") {
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
         for (const [k, v] of Object.entries(saved)) {
-          if (!cache.has(k)) cache.set(k, v);
+          if (typeof v === "string" && !cache.has(k)) {
+            cache.set(k, v);
+            cacheBytes += entryBytes(k, v);
+          }
         }
         trimCache();
       }
-    }).catch(() => {});
+    }).catch(err => console.warn("Farsify cache load failed:", err));
   }
   return cacheLoaded;
 }
 
 function trimCache() {
-  while (cache.size > CACHE_MAX) {
-    cache.delete(cache.keys().next().value);
+  while (cache.size > CACHE_MAX || (cache.size > 0 && cacheBytes > CACHE_MAX_BYTES)) {
+    const oldestKey = cache.keys().next().value;
+    cacheBytes -= entryBytes(oldestKey, cache.get(oldestKey));
+    cache.delete(oldestKey);
   }
 }
 
@@ -78,8 +107,9 @@ function persistCache() {
   if (persistTimer) return;
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    api.storage.local.set({ [CACHE_KEY]: Object.fromEntries(cache) }).catch(() => {});
-  }, 2000);
+    api.storage.local.set({ [CACHE_KEY]: Object.fromEntries(cache) })
+      .catch(err => console.warn("Farsify cache persist failed:", err));
+  }, 500);
 }
 
 function cacheGet(text) {
@@ -91,16 +121,22 @@ function cacheGet(text) {
 }
 
 function cacheSet(text, translated) {
-  cache.delete(text);
+  const size = entryBytes(text, translated);
+  if (size > CACHE_MAX_BYTES) return;
+  if (cache.has(text)) {
+    cacheBytes -= entryBytes(text, cache.get(text));
+    cache.delete(text);
+  }
   cache.set(text, translated);
+  cacheBytes += size;
   trimCache();
   persistCache();
 }
 
 // Share the network budget across tabs, concurrent batches and long nodes.
 const pending = new Map();
-const waiting = [];
-let available = 6;
+const remotePool = { available: 6, waiting: [] };
+const localPool = { available: 2, waiting: [] };
 
 async function localTranslate(q) {
   const response = await fetch("http://127.0.0.1:5000/translate", {
@@ -108,8 +144,11 @@ async function localTranslate(q) {
     body: JSON.stringify({q, source:"auto", target:"fa", format:"text"}),
     signal: AbortSignal.timeout(30000)
   });
+  if (!response.ok) throw Error("Local translation HTTP " + response.status);
   const result = await response.json();
-  if (!response.ok || !result.translatedText?.trim()) throw Error("Local translation failed");
+  if (typeof result?.translatedText !== "string" || !result.translatedText.trim()) {
+    throw Error("Local translation failed");
+  }
   return result.translatedText;
 }
 
@@ -118,16 +157,17 @@ function routeKey(route) {
 }
 
 async function requestChunk(body, english) {
-  if (available > 0) available--;
-  else await new Promise(resolve => waiting.push(resolve));
+  const pool = english === "local" ? localPool : remotePool;
+  if (pool.available > 0) pool.available--;
+  else await new Promise(resolve => pool.waiting.push(resolve));
   try {
     if (english === "local") return await localTranslate(body);
     if (english === "memory") return await myMemory(body);
     if (english) return await myMemory(body).catch(() => google(body));
     return await google(body);
   } finally {
-    if (waiting.length) waiting.shift()();
-    else available++;
+    if (pool.waiting.length) pool.waiting.shift()();
+    else pool.available++;
   }
 }
 
@@ -147,7 +187,8 @@ async function translateOne(text, english) {
   const hit = cacheGet(key);
   if (hit !== undefined) return hit;
 
-  const parts = Array.from(chunks(text, english ? 480 : 1500));
+  const limit = english === true || english === "memory" ? 480 : 1500;
+  const parts = Array.from(chunks(text, limit));
   let next = 0;
   let failed = false;
   async function worker() {
@@ -170,6 +211,14 @@ async function translateOne(text, english) {
   return result;
 }
 
+function escapeTerm(word) {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const chars = Array.from(word);
+  const lead = /[\p{L}\p{N}_]/u.test(chars[0]) ? String.raw`(?<![\p{L}\p{N}_])` : "";
+  const trail = /[\p{L}\p{N}_]/u.test(chars[chars.length - 1]) ? String.raw`(?![\p{L}\p{N}_])` : "";
+  return lead + escaped + trail;
+}
+
 async function translateText(text, english, prefs) {
   const route = ["local","memory"].includes(prefs.engine) ? prefs.engine : prefs.engine !== "google" && english;
   const terms = new Map();
@@ -177,21 +226,27 @@ async function translateText(text, english, prefs) {
     const [word, meaning] = line.split("=").map(v => v.trim());
     if (word && meaning) terms.set(word, meaning);
   }
-  const patterns = [...terms.keys()].sort((a,b) => b.length-a.length)
-    .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (prefs.code) patterns.push(String.raw`https?://\S+|\b\w+(?:\.\w+)+\b|\b\w+\(\)|\b\w+_\w+\b|\b[a-z]+[A-Z]\w*\b|\b[A-Z]{2,}\b`);
+  const patterns = [];
+  // Code/URL/domain patterns run before glossary terms so partial keys cannot corrupt domains.
+  if (prefs.code) patterns.push(String.raw`https?://[^\s"'<>]*[^\s"'<>.,;:!?)\]]|\b\w+(?:\.\w+)+\b|\b\w+\(\)|\b\w+_\w+\b|\b[a-z]+[A-Z]\w*\b|\b[A-Z]{2,}\b`);
+  for (const word of [...terms.keys()].sort((a,b) => b.length-a.length)) patterns.push(escapeTerm(word));
   if (!patterns.length) return translateOne(text, route);
   const fragments = text.split(new RegExp("(" + patterns.join("|") + ")", "gu"));
+  const tasks = [];
   for (let i=0; i<fragments.length; i++) {
     const part = fragments[i];
     if (i % 2) fragments[i] = terms.get(part) || part;
     else if (/\p{L}/u.test(part)) {
-      const result = await translateOne(part.trim(), route);
-      if (!result) return null;
-      fragments[i] = part.replace(part.trim(), () => result);
+      const trimmed = part.trim();
+      tasks.push(translateOne(trimmed, route).then(result => {
+        if (!result) return false;
+        fragments[i] = part.replace(trimmed, () => result);
+        return true;
+      }));
     }
   }
-  return fragments.join("");
+  const ok = await Promise.all(tasks);
+  return ok.every(Boolean) ? fragments.join("") : null;
 }
 
 const tabActions = new Map();
@@ -244,9 +299,16 @@ api.tabs.onUpdated.addListener(async (id, info, tab) => {
     await api.storage.session.remove("tab_" + id);
     return;
   }
-  const site = "site:" + new URL(tab.url).origin;
+  let origin;
+  try {
+    origin = new URL(tab.url).origin;
+  } catch {
+    await api.storage.session.remove("tab_" + id);
+    return;
+  }
+  const site = "site:" + origin;
   if (await enabled(id,tab.url) || (await api.storage.local.get(site))[site]) {
-    await setPage(id,true,new URL(tab.url).origin).catch(() => {});
+    await setPage(id,true,origin).catch(() => {});
   } else await api.storage.session.remove("tab_" + id);
 });
 api.tabs.onRemoved.addListener(id => {
@@ -256,23 +318,38 @@ api.tabs.onRemoved.addListener(id => {
 
 api.commands?.onCommand.addListener(async (command, tab) => {
   if (command !== "toggle") return;
-  tab ||= (await api.tabs.query({currentWindow:true,active:true}))[0];
-  await setPage(tab.id, !await enabled(tab.id,tab.url)).catch(() => {});
+  try {
+    tab ||= (await api.tabs.query({currentWindow:true,active:true}))[0];
+    if (!tab) return;
+    await setPage(tab.id, !await enabled(tab.id,tab.url));
+  } catch (err) {
+    console.warn("Farsify toggle command failed:", err);
+  }
 });
 
 api.runtime.onInstalled?.addListener(() => {
-  api.contextMenus.create({id:"persian",title:"ترجمهٔ انتخاب به فارسی",contexts:["selection"]});
+  const create = () => api.contextMenus?.create(
+    {id:"persian",title:"ترجمهٔ انتخاب به فارسی",contexts:["selection"]},
+    () => void api.runtime.lastError
+  );
+  if (api.contextMenus?.removeAll) api.contextMenus.removeAll(create);
+  else create();
 });
+const MAX_SELECTION_CHARS = 10000;
 api.contextMenus?.onClicked.addListener(async (info,tab) => {
-  if (info.menuItemId !== "persian" || !info.selectionText || !/^https?:/.test(tab.url)) return;
+  if (info.menuItemId !== "persian" || !info.selectionText || !tab || !/^https?:/.test(tab.url)) return;
   const origin = new URL(tab.url).origin;
   const id = crypto.randomUUID();
   try {
     await api.scripting.executeScript({target:{tabId:tab.id},files:["content.js"]});
     const reply = await api.tabs.sendMessage(tab.id,{type:"SELECTION_START",id,origin});
     if (!reply?.ok) return;
+    if (info.selectionText.length > MAX_SELECTION_CHARS) {
+      await api.tabs.sendMessage(tab.id,{type:"SELECTION",id,origin,text:"متن انتخاب‌شده بیش از حد طولانی است."});
+      return;
+    }
     const {prefs = {}} = await api.storage.local.get("prefs");
-    const text = await translateText(info.selectionText,false,prefs).catch(() => null);
+    const text = await translateText(info.selectionText,!!reply.english,prefs).catch(() => null);
     await api.tabs.sendMessage(tab.id,{type:"SELECTION",id,origin,text:text || "ترجمه انجام نشد"});
   } catch {
     // The tab may have navigated or closed before the response arrived.
@@ -280,7 +357,7 @@ api.contextMenus?.onClicked.addListener(async (info,tab) => {
 });
 
 async function handle(msg, sender) {
-  if (sender.id !== api.runtime.id) return {ok:false};
+  if (!msg || typeof msg !== "object" || sender.id !== api.runtime.id) return {ok:false};
   if (msg.type !== "TRANSLATE_BATCH" && sender.url !== api.runtime.getURL("popup.html")) {
     return {ok:false};
   }
@@ -296,6 +373,7 @@ async function handle(msg, sender) {
   }
   if (msg.type === "SET_STATE") return setPage(msg.tabId,msg.on);
   if (msg.type === "TRANSLATE_BATCH") {
+    if (!Array.isArray(msg.texts)) return {ok:false};
     const {prefs = {}} = await api.storage.local.get("prefs");
     if (!sender.tab || sender.frameId !== 0 || !await enabled(sender.tab.id,sender.url)) return {ok:false};
     const translations = await Promise.all(msg.texts.map((text,i) => translateText(text,!!msg.english?.[i],prefs)));
@@ -308,13 +386,18 @@ async function handle(msg, sender) {
       clearTimeout(persistTimer);
       persistTimer = null;
       cache.clear();
+      cacheBytes = 0;
       await api.storage.local.remove([CACHE_KEY,"translation_cache"]);
     }
-    return {count:cache.size,bytes:cache.size ? new TextEncoder().encode(JSON.stringify(Object.fromEntries(cache))).length : 0};
+    return {count:cache.size,bytes:cacheBytes};
   }
+  return {ok:false};
 }
 
 api.runtime.onMessage.addListener((msg, sender, respond) => {
-  handle(msg, sender).then(respond, () => respond({ok:false}));
+  handle(msg, sender).then(respond, err => {
+    console.warn("Farsify message error:", err);
+    respond({ok:false});
+  });
   return true;
 });

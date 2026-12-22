@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+
 from playwright.sync_api import sync_playwright
 
 package = "chrome" if "CHROMIUM" in os.environ else "firefox"
@@ -41,6 +42,7 @@ with sync_playwright() as playwright:
     page.evaluate("item.firstChild.data = 'Slow'")
     page.wait_for_function("typeof window.release === 'function'")
     page.evaluate("item.firstChild.data = 'Latest'")
+    # Wait past the 150ms debounce while 'Slow' is still in-flight to verify the stale reply is ignored.
     page.wait_for_timeout(750)
     page.evaluate("release()")
     page.wait_for_function("item.textContent.trim() === 'FA-Latest'")
@@ -74,13 +76,38 @@ with sync_playwright() as playwright:
     }""")
     page.evaluate("activate({dual:true,size:'18'})")
     assert "Text" in page.locator("p").text_content() and "FA-Text" in page.locator("p").text_content()
+    assert page.evaluate("document.documentElement.hasAttribute('data-farsify-dual')")
     assert page.locator("pre").text_content() == "keep()"
     page.evaluate("toggle('TRANSLATE_OFF')")
+    assert not page.evaluate("document.documentElement.hasAttribute('data-farsify-dual')")
     page.evaluate("activate({hover:true})")
+    assert page.locator("p").text_content() == "FA-Text"
     page.locator("p").hover()
+    assert page.locator("[data-farsify-card]").count() == 1
+    page.evaluate("""() => {
+      document.body.innerHTML = '<p id="nested">Hello <strong>world</strong></p>';
+      window.calls.length = 0;
+    }""")
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    page.evaluate("activate({hover:true})")
+    page.locator("#nested").hover()
+    assert page.locator("[data-farsify-card]").count() == 1
+    page.evaluate("""() => {
+      const p = document.querySelector('#nested');
+      p.dispatchEvent(new MouseEvent('mouseout', {bubbles: true, relatedTarget: p.querySelector('strong')}));
+    }""")
     assert page.locator("[data-farsify-card]").count() == 1
     page.evaluate("toggle('TRANSLATE_OFF')")
     assert page.locator("[data-farsify-card]").count() == 0
+    page.evaluate("""() => {
+      document.body.innerHTML = '<p>Привет</p><p>你好</p><p>سلام دنیا</p><p style="display:contents">Visible</p>';
+      calls.length = 0;
+    }""")
+    page.evaluate("toggle('TRANSLATE_ON')")
+    assert page.evaluate("calls.flatMap(c => c.texts)") == ["Привет", "你好", "Visible"]
+    page.evaluate("toggle('TRANSLATE_OFF')")
+    page.add_script_tag(path=str(script.parent / "font.js"))
+    assert page.locator("#fa-trans-font-style").count() == 1
     page.evaluate("""() => {
       window.send = msg => new Promise(resolve => listener(msg, {}, resolve));
       document.body.innerHTML = '<div hidden>Private</div><div contenteditable>Draft</div><p>Public</p>';
@@ -91,7 +118,7 @@ with sync_playwright() as playwright:
     assert page.evaluate("calls.flatMap(c => c.texts)") == ["Public"]
     page.evaluate("document.querySelector('[hidden]').hidden = false")
     page.wait_for_function("document.body.innerText.includes('FA-Private')")
-    page.evaluate("send({type:'SELECTION_START',id:'first'})")
+    assert page.evaluate("send({type:'SELECTION_START',id:'first'})")["english"] is True
     page.keyboard.press("Escape")
     page.evaluate("send({type:'SELECTION',id:'first',text:'obsolete'})")
     assert page.locator("[data-farsify-card]").count() == 0

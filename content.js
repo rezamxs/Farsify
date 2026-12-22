@@ -72,7 +72,12 @@
     const text = [...target.childNodes].filter(isAlreadyTranslated).map(n => originalTexts.get(n)).join(" ");
     if (text) showCard(text, target.getBoundingClientRect());
   });
-  document.addEventListener("mouseout", () => { if (!pinned && card) dismiss(); });
+  document.addEventListener("mouseout", event => {
+    if (!pinned && card) {
+      const from = event.target?.closest?.("[fa-trans-applied]");
+      if (!from || !from.contains(event.relatedTarget)) dismiss();
+    }
+  });
   document.addEventListener("keydown", event => { if (event.key === "Escape") dismiss(); });
 
   function applyStyle() {
@@ -83,6 +88,7 @@
     root.setProperty("--farsify-spacing",prefs.spacing || "1.9");
     document.documentElement.toggleAttribute("data-farsify-size",!!Number(prefs.size));
     document.documentElement.toggleAttribute("data-farsify-weight",!!Number(prefs.weight));
+    document.documentElement.toggleAttribute("data-farsify-dual",!!prefs.dual);
   }
 
   let active = false;
@@ -95,28 +101,41 @@
     return translatedValue.has(node) && translatedValue.get(node) === node.nodeValue;
   }
 
-  function acceptTextNode(node) {
+  function hasTranslatableLetter(text) {
+    return /\p{L}/u.test(text.replace(/\p{Script=Arabic}+/gu, ""));
+  }
+
+  function isParentVisible(parent, visCache) {
+    if (visCache?.has(parent)) return visCache.get(parent);
+    const style = getComputedStyle(parent);
+    const visible = style.visibility === "visible" &&
+      (style.display === "contents" || parent.getClientRects().length > 0);
+    visCache?.set(parent, visible);
+    return visible;
+  }
+
+  function acceptTextNode(node, visCache) {
     const parent = node.parentElement;
     if (!parent) return false;
     if (SKIP_TAGS.has(parent.tagName)) return false;
     if (parent.closest(SKIP_SELECTOR) || parent.isContentEditable) return false;
     if (parent.closest("[hidden], [inert], [aria-hidden=true], select, option")) return false;
-    const style = getComputedStyle(parent);
-    if (style.visibility !== "visible" || !parent.getClientRects().length) return false;
+    if (!isParentVisible(parent, visCache)) return false;
     if (inFlight.has(node) || isAlreadyTranslated(node)) return false;
     const t = node.nodeValue.trim();
-    if (!t || !/[A-Za-z\u00C0-\u024F]/.test(t)) return false; // فقط متن دارای حروف لاتین
+    if (!t || !hasTranslatableLetter(t)) return false;
     return true;
   }
 
   function collectNodes(root) {
     if (!root) return [];
-    if (root.nodeType === Node.TEXT_NODE) return acceptTextNode(root) ? [root] : [];
+    const visCache = new Map();
+    if (root.nodeType === Node.TEXT_NODE) return acceptTextNode(root, visCache) ? [root] : [];
     if (root.nodeType !== Node.ELEMENT_NODE) return [];
     if (SKIP_TAGS.has(root.tagName)) return [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
-        return acceptTextNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+        return acceptTextNode(node, visCache) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       }
     });
     const nodes = [];
@@ -179,7 +198,9 @@
           return;
         }
         originalTexts.set(node, node.nodeValue);
-        const value = prefs.dual ? node.nodeValue + "  —  \u2067" + t + "\u2069" : " " + t + " ";
+        const value = prefs.dual
+          ? "\u2068" + node.nodeValue + "\u2069  —  \u2067" + t + "\u2069"
+          : node.nodeValue.replace(texts[i], () => t);
         translatedValue.set(node, value);
         node.nodeValue = value;
         const p = node.parentElement;
@@ -199,7 +220,16 @@
   }
 
   let viewport;
+  const observed = new Map();
   let progress = { total: 0, done: 0, failed: 0 };
+
+  function boxElement(el) {
+    let cur = el;
+    while (cur && cur.parentElement && getComputedStyle(cur).display === "contents") {
+      cur = cur.parentElement;
+    }
+    return cur;
+  }
 
   function schedule(nodes) {
     const visible = [];
@@ -207,28 +237,41 @@
     for (const node of nodes) {
       const parent = node.parentElement;
       if (!parent || !node.isConnected) continue;
-      if (!positions.has(parent)) {
-        const rect = parent.getBoundingClientRect();
+      const host = boxElement(parent);
+      if (!positions.has(host)) {
+        const rect = host.getBoundingClientRect();
         const inside = rect.bottom > 0 && rect.top < innerHeight &&
           rect.right > 0 && rect.left < innerWidth;
-        positions.set(parent, inside);
-        if (!inside) viewport.observe(parent);
+        positions.set(host, inside);
+        if (!inside && !observed.has(host)) {
+          observed.set(host, new Set());
+          viewport.observe(host);
+        }
       }
-      if (positions.get(parent)) visible.push(node);
+      if (positions.get(host)) visible.push(node);
+      else observed.get(host).add(parent);
     }
     return translateNodes(visible);
   }
 
   function watchViewport() {
     const gen = generation;
+    observed.clear();
     viewport = new IntersectionObserver(entries => {
       if (!active || gen !== generation) return;
       const ready = [];
+      const visCache = new Map();
       for (const {target, isIntersecting} of entries) {
         if (!isIntersecting || !target.isConnected) continue;
+        const parents = observed.get(target);
+        observed.delete(target);
         viewport.unobserve(target);
-        for (const node of target.childNodes) {
-          if (node.nodeType === Node.TEXT_NODE && acceptTextNode(node)) ready.push(node);
+        if (!parents) continue;
+        for (const p of parents) {
+          if (!p.isConnected) continue;
+          for (const node of p.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE && acceptTextNode(node, visCache)) ready.push(node);
+          }
         }
       }
       if (ready.length) translateNodes(ready).catch(console.error);
@@ -245,7 +288,9 @@
     if (!active) { pendingRoots.clear(); return; }
     const nodes = [];
     for (const root of pendingRoots) {
-      if (root.isConnected) nodes.push(...collectNodes(root));
+      if (root.isConnected) {
+        for (const node of collectNodes(root)) nodes.push(node);
+      }
     }
     pendingRoots.clear();
     if (nodes.length) schedule([...new Set(nodes)]).catch(console.error);
@@ -265,28 +310,41 @@
     let node = root;
     while (node) {
       if (isAlreadyTranslated(node)) {
+        const parent = node.parentElement;
         node.nodeValue = originalTexts.get(node);
-        node.parentElement?.removeAttribute("fa-trans-applied");
+        originalTexts.delete(node);
+        translatedValue.delete(node);
+        if (parent && ![...parent.childNodes].some(isAlreadyTranslated)) {
+          parent.removeAttribute("fa-trans-applied");
+        }
+      } else {
+        originalTexts.delete(node);
+        translatedValue.delete(node);
       }
-      originalTexts.delete(node);
-      translatedValue.delete(node);
       node = walker.nextNode();
+    }
+  }
+
+  function pruneObserved() {
+    for (const el of observed.keys()) {
+      if (!el.isConnected) {
+        viewport?.unobserve(el);
+        observed.delete(el);
+      }
     }
   }
 
   function startObserver() {
     if (observer || !document.body) return;
     observer = new MutationObserver((mutations) => {
+      let removedAny = false;
       for (const m of mutations) {
         if (m.type === "attributes") {
           queueRoot(m.target);
         } else if (m.type === "childList") {
           m.removedNodes.forEach(node => {
             if (!node.isConnected) {
-              if (node.nodeType === Node.ELEMENT_NODE) {
-                viewport.unobserve(node);
-                node.querySelectorAll("*").forEach(el => viewport.unobserve(el));
-              }
+              removedAny = true;
               restoreTree(node);
             }
           });
@@ -296,6 +354,7 @@
           if (!isAlreadyTranslated(m.target)) queueRoot(m.target);
         }
       }
+      if (removedAny) pruneObserved();
     });
     observer.observe(document.body, {
       childList:true, subtree:true, characterData:true, attributes:true,
@@ -357,6 +416,8 @@
     }
     document.documentElement.removeAttribute("data-farsify-size");
     document.documentElement.removeAttribute("data-farsify-weight");
+    document.documentElement.removeAttribute("data-farsify-dual");
+    observed.clear();
     viewport?.disconnect();
     stopObserver();
     restoreAll();
@@ -368,7 +429,11 @@
     } else if (msg.type === "SELECTION_START") {
       showCard("در حال ترجمه…");
       selectionId = msg.id;
-      sendResponse({ok:true});
+      const sel = globalThis.getSelection?.();
+      const anchor = sel?.anchorNode;
+      const el = anchor?.nodeType === Node.ELEMENT_NODE ? anchor : anchor?.parentElement;
+      const lang = el?.closest?.("[lang]")?.getAttribute("lang") || document.documentElement?.getAttribute("lang") || "";
+      sendResponse({ok:true, english:/^en(?:-|$)/i.test(lang.trim())});
     } else if (msg.type === "SELECTION") {
       if (selectionId && msg.id === selectionId) showCard(msg.text);
       sendResponse({ok:true});

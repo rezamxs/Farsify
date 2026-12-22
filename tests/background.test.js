@@ -126,4 +126,159 @@ test("only the popup controls settings and only the active origin translates", a
   assert.equal((await ctx.handle(batch,{...sender,frameId:2})).ok,false);
   const popup = {id:"test",url:browser.runtime.getURL("popup.html")};
   assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count,0);
+  assert.equal((await ctx.handle(null,popup)).ok,false);
+  assert.equal((await ctx.handle({type:"UNKNOWN_ACTION"},popup)).ok,false);
+  assert.equal((await ctx.handle({type:"TRANSLATE_BATCH",texts:"oops"},sender)).ok,false);
+});
+
+test("glossary respects word boundaries and preserves domains/URLs", async () => {
+  const {calls, translateText} = setup();
+  assert.equal(await translateText("Go to Google", false, {engine:"google", terms:"Go = برو"}), "برو to Google");
+  assert.equal(await translateText("WAIT for AI", false, {engine:"google", terms:"AI = هوش"}), "WAIT for هوش");
+  assert.equal(await translateText("Visit api.example.com and api", false, {engine:"google", terms:"api = واسط", code:true}), "Visit api.example.com and واسط");
+  assert.equal(await translateText("See API now", false, {engine:"google", terms:"API = رابط", code:true}), "See رابط now");
+  calls.length = 0;
+  assert.equal(await translateText("Open https://example.com. Next", false, {engine:"google", code:true}), "Open https://example.com. Next");
+  assert.deepEqual(calls.map(u => u.searchParams.get("q")), ["Open", ". Next"]);
+});
+
+test("myMemory allows ordinary 'invalid' text and google ignores null entries", async () => {
+  const event = {addListener() {}};
+  const browser = {
+    storage:{local:{get:async()=>({})}},
+    tabs:{onUpdated:event,onRemoved:event},
+    runtime:{onMessage:event}
+  };
+  const ctx = vm.createContext({
+    browser, TextEncoder, AbortSignal,
+    async fetch(input) {
+      const url = new URL(input);
+      if (url.hostname === "api.mymemory.translated.net") {
+        const q = url.searchParams.get("q");
+        if (q === "BAD_PAIR") return {ok:true,json:async()=>({responseStatus:200,responseData:{translatedText:"INVALID LANGUAGE PAIR SPECIFIED"}})};
+        return {ok:true,json:async()=>({responseStatus:200,responseData:{translatedText:"Invalid token"}})};
+      }
+      return {ok:true,json:async()=>([[["سلام"],null,[null]]])};
+    }
+  });
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  assert.equal(await ctx.myMemory("Invalid token"), "Invalid token");
+  await assert.rejects(() => ctx.myMemory("BAD_PAIR"));
+  assert.equal(await ctx.google("hi"), "سلام");
+});
+
+test("chunks always makes progress even when limit is smaller than one code point", () => {
+  const event = {addListener() {}};
+  const ctx = vm.createContext({
+    browser:{storage:{local:{get:async()=>({})}},tabs:{onUpdated:event,onRemoved:event},runtime:{onMessage:event}},
+    TextEncoder, AbortSignal
+  });
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  const it = ctx.chunks("😀a", 2);
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const step = it.next();
+    if (step.done) break;
+    out.push(step.value);
+  }
+  assert.deepEqual(out, ["😀", "a"]);
+});
+
+test("local engine uses 1500-byte chunks and checks HTTP status before JSON", async () => {
+  const seen = [];
+  const event = {addListener() {}};
+  const ctx = vm.createContext({
+    browser:{storage:{local:{get:async()=>({})}},tabs:{onUpdated:event,onRemoved:event},runtime:{onMessage:event}},
+    TextEncoder, AbortSignal, setTimeout:()=>1,
+    async fetch(input, opts) {
+      const body = JSON.parse(opts.body);
+      seen.push(body.q);
+      if (body.q === "HTML_ERR") return {ok:false,status:502,json:async()=>{throw new SyntaxError("Unexpected '<'");}};
+      return {ok:true,json:async()=>({translatedText:body.q})};
+    }
+  });
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  const unique = Array.from({length:200}, (_, i) => "w" + i).join(" ");
+  assert.equal(await ctx.translateOne(unique, "local"), unique);
+  assert.equal(seen.length, 1);
+  await assert.rejects(() => ctx.localTranslate("HTML_ERR"), /502/);
+});
+
+test("translateText translates separated fragments concurrently", async () => {
+  let active = 0, peak = 0;
+  const event = {addListener() {}};
+  const ctx = vm.createContext({
+    browser:{storage:{local:{get:async()=>({})}},tabs:{onUpdated:event,onRemoved:event},runtime:{onMessage:event}},
+    TextEncoder, AbortSignal, setTimeout:()=>1,
+    async fetch(input) {
+      active++; peak = Math.max(peak, active);
+      await new Promise(r => setImmediate(r));
+      active--;
+      return {ok:true,json:async()=>([[[new URL(input).searchParams.get("q")]]])};
+    }
+  });
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  await ctx.translateText("one API two API three API four", false, {engine:"google", code:true});
+  assert.ok(peak > 1);
+});
+
+test("cache persists, ignores non-string entries, respects byte cap, and clears cleanly", async () => {
+  const stored = {translation_cache_v2:{bad:123, "auto:old":"قدیمی"}};
+  let scheduled = [];
+  const event = {addListener() {}};
+  const browser = {
+    runtime:{id:"t",getURL:p=>"ext://"+p,onMessage:event},
+    tabs:{onUpdated:event,onRemoved:event},
+    storage:{local:{
+      get:async()=>({...stored}),
+      set:async data=>Object.assign(stored,data),
+      remove:async keys=>keys.forEach(k=>delete stored[k])
+    }}
+  };
+  const ctx = vm.createContext({
+    browser, TextEncoder, AbortSignal, URL,
+    setTimeout:fn=>{scheduled.push(fn);return scheduled.length;},
+    clearTimeout:()=>{scheduled=[];},
+    async fetch(input) {
+      const q = new URL(input).searchParams.get("q");
+      return {ok:true,json:async()=>([[[q]]])};
+    }
+  });
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  const popup = {id:"t",url:"ext://popup.html"};
+  assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count, 1);
+  await ctx.translateOne("alpha", false);
+  assert.ok(scheduled.length > 0);
+  await scheduled.shift()();
+  assert.equal(stored.translation_cache_v2["auto:alpha"], "alpha");
+  assert.equal(await ctx.handle({type:"CACHE_INFO"},popup).then(r=>r.count), 2);
+  ctx.cacheSet("auto:too-big", "x".repeat(5 * 1024 * 1024));
+  assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count, 2);
+  ctx.cacheSet("auto:evict-a", "a".repeat(2.5 * 1024 * 1024));
+  ctx.cacheSet("auto:evict-b", "b".repeat(2.5 * 1024 * 1024));
+  assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count, 1);
+  assert.equal((await ctx.handle({type:"CLEAR_CACHE"},popup)).count, 0);
+  assert.equal(stored.translation_cache_v2, undefined);
+});
+
+test("onInstalled recreates context menu cleanly and onCommand handles missing tab", async () => {
+  const log = [];
+  const listeners = {};
+  const makeEvent = name => ({addListener(fn){listeners[name]=fn;}});
+  const browser = {
+    runtime:{id:"t",lastError:null,onInstalled:makeEvent("installed"),onMessage:makeEvent("msg")},
+    contextMenus:{
+      removeAll(cb){log.push("removeAll");cb();},
+      create(props,cb){log.push("create:"+props.id);cb?.();},
+      onClicked:makeEvent("clicked")
+    },
+    tabs:{query:async()=>[],onUpdated:makeEvent("updated"),onRemoved:makeEvent("removed")},
+    commands:{onCommand:makeEvent("cmd")},
+    storage:{local:{get:async()=>({})},session:{get:async()=>({})}}
+  };
+  const ctx = vm.createContext({browser,TextEncoder,AbortSignal,URL});
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  listeners.installed({reason:"update"});
+  assert.deepEqual(log, ["removeAll","create:persian"]);
+  await listeners.cmd("toggle", undefined);
 });

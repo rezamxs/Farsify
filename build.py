@@ -1,18 +1,23 @@
 #!/usr/bin/env python3
 """بیلد افزونه برای کروم/بریو/اج (service_worker) و فایرفاکس (scripts)"""
-import json, os, shutil, zipfile
+import json
+import os
+import shutil
+import zipfile
 
 SRC = os.path.dirname(os.path.abspath(__file__))
-VERSION = json.load(open(os.path.join(SRC, "manifest.json")))["version"]
+with open(os.path.join(SRC, "manifest.json"), encoding="utf-8") as f:
+    VERSION = json.load(f)["version"]
 DIST = os.path.join(SRC, "dist")
 
-FILES = ["content.js", "font.js", "background.js", "popup.html", "popup.js", "icon.png"]
+FILES = ["content.js", "font.js", "background.js", "popup.html", "popup.js", "icon.png", "LICENSE"]
 
 def make(dest_name, manifest_mod, readme_name="README.md"):
     work = os.path.join(DIST, dest_name.replace(".zip", ""))
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
-    manifest = json.load(open(os.path.join(SRC, "manifest.json")))
+    with open(os.path.join(SRC, "manifest.json"), encoding="utf-8") as f:
+        manifest = json.load(f)
     manifest.update(manifest_mod)
     with open(os.path.join(work, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)

@@ -109,22 +109,28 @@ async function settings(tab) {
         const all = await api.storage.local.get(null);
         const shared = Object.keys(all).some(key => {
           if (!key.startsWith("site:") || !all[key]) return false;
-          const other = new URL(key.slice(5));
-          return other.hostname === url.hostname && other.protocol === url.protocol;
+          try {
+            const other = new URL(key.slice(5));
+            return other.hostname === url.hostname && other.protocol === url.protocol;
+          } catch {
+            return false;
+          }
         });
         if (!shared && url.hostname !== "127.0.0.1" &&
             !api.runtime.getManifest().host_permissions.includes(origin)) {
           await api.permissions.remove({origins:[origin]}).catch(() => false);
         }
-        if (toggle.checked) {
-          toggle.checked = false;
-          await update(tab.id);
-        }
+        clearInterval(timer);
+        bar.hidden = true;
+        toggle.checked = false;
+        statusLabel.textContent = "";
+        el("notice").textContent = "ترجمهٔ خودکار و ترجمهٔ تب‌های باز این سایت خاموش شد.";
+      } else {
+        el("notice").textContent = "از بارگذاری بعدی سایت اعمال می‌شود.";
       }
-      el("notice").textContent = "از بارگذاری بعدی سایت اعمال می‌شود.";
     } catch {
       el("auto").checked = !on;
-      el("notice").textContent = "اجازهٔ دسترسی به سایت داده نشد.";
+      el("notice").textContent = on ? "اجازهٔ دسترسی به سایت داده نشد." : "لغو ترجمهٔ خودکار سایت انجام نشد.";
     } finally {
       el("auto").disabled = false;
     }
@@ -135,9 +141,12 @@ async function settings(tab) {
       el("usage").textContent = "خطا در دسترسی به کش";
       return;
     }
-    el("usage").textContent = info.count + " مورد · " + Math.ceil(info.bytes / 1024) + " کیلوبایت";
+    el("usage").textContent = info.count.toLocaleString("fa-IR") + " مورد · " +
+      Math.ceil(info.bytes / 1024).toLocaleString("fa-IR") + " کیلوبایت";
   }
-  el("clear").onclick = () => cache("CLEAR_CACHE");
+  el("clear").onclick = () => cache("CLEAR_CACHE").catch(() => {
+    el("usage").textContent = "خطا در دسترسی به کش";
+  });
   cache("CACHE_INFO").catch(() => {});
   el("save").onclick = async () => {
     const prefs = {};
@@ -152,13 +161,36 @@ async function settings(tab) {
     try {
       if (prefs.engine === "local" && !await api.permissions.request({origins:["http://127.0.0.1/*"]})) throw Error();
       await api.storage.local.set({prefs});
-      el("notice").textContent = "ذخیره شد.";
-      if (toggle.checked) {
+    } catch {
+      el("notice").textContent = "ذخیرهٔ تنظیمات انجام نشد.";
+      return;
+    }
+    if (prefs.engine !== "local" && api.permissions?.remove) {
+      try {
+        const all = await api.storage.local.get(null);
+        const keepLocal = Object.keys(all).some(key => {
+          if (!key.startsWith("site:") || !all[key]) return false;
+          try {
+            const other = new URL(key.slice(5));
+            return other.hostname === "127.0.0.1" && other.protocol === "http:";
+          } catch {
+            return false;
+          }
+        });
+        if (!keepLocal) await api.permissions.remove({origins:["http://127.0.0.1/*"]}).catch(() => false);
+      } catch {
+        // Optional permission cleanup must not fail saving.
+      }
+    }
+    if (toggle.checked) {
+      try {
         await api.tabs.sendMessage(tab.id,{type:"TRANSLATE_OFF"});
         await update(tab.id);
+      } catch {
+        el("notice").textContent = "ذخیره شد، اما اعمال دوباره روی این تب انجام نشد.";
+        return;
       }
-    } catch {
-      el("notice").textContent = "ذخیره یا اعمال تنظیمات انجام نشد.";
     }
+    el("notice").textContent = "ذخیره شد.";
   };
 }

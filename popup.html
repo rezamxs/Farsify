@@ -9,15 +9,15 @@ header,label,summary,.row{display:flex;align-items:center;justify-content:space-
 section,details{padding:12px 14px;background:var(--paper);border:1px solid var(--line);border-radius:15px;margin-top:9px}
 label{min-height:36px}input,progress{accent-color:var(--accent)}input[type=checkbox]{width:18px;height:18px;cursor:pointer}
 button,select,textarea{font:inherit;background:var(--paper);color:inherit;border:1px solid var(--line);border-radius:9px;padding:5px 9px}
-button,summary,select{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}summary{font-weight:bold}summary:after{content:"＋"}details[open] summary:after{content:"−"}
+button,summary,select{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}summary{font-weight:bold}summary:after{content:"＋"}details[open] summary:after{content:"−"}
 [hidden]{display:none!important}small,#status,#notice{display:block;color:var(--muted);overflow-wrap:anywhere}#notice{color:var(--accent)}progress,textarea{width:100%}textarea{resize:vertical;margin-top:8px}
 #save{width:100%;margin-top:12px;background:#6046d8;color:white;border:0;padding:9px;font-weight:bold}
 #site{max-width:205px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}#toggle{width:38px;height:22px;appearance:none;border-radius:20px;background:#9296aa;padding:3px}
 #toggle:checked{background:#6046d8}#toggle:after{content:"";display:block;width:16px;height:16px;background:white;border-radius:50%}#toggle:checked:after{transform:translateX(-16px)}
 </style>
 <header><strong>Farsify</strong><select id="theme" aria-label="ظاهر"><option value="auto">ظاهر سیستم</option><option value="light">روشن</option><option value="dark">تاریک</option></select></header>
-<section><label><b>ترجمهٔ این صفحه</b><input type="checkbox" id="toggle"></label>
-<div id="status" role="status"></div><progress id="progress" hidden></progress>
+<section><label><b>ترجمهٔ این صفحه</b><input type="checkbox" id="toggle" role="switch"></label>
+<div id="status" role="status"></div><progress id="progress" aria-label="پیشرفت ترجمه" hidden></progress>
 <div class="row"><small id="site" dir="ltr"></small><small dir="ltr">Alt + Shift + F</small></div>
 <label>ترجمهٔ خودکار این سایت<input type="checkbox" id="auto"></label>
 <small>برای ترجمهٔ انتخابی، روی متن انتخاب‌شده راست‌کلیک کنید.</small></section>
