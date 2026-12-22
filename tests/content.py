@@ -90,6 +90,7 @@ with sync_playwright() as playwright:
     }""")
     page.evaluate("toggle('TRANSLATE_OFF')")
     page.evaluate("activate({hover:true})")
+    page.mouse.move(0, 0)
     page.locator("#nested").hover()
     assert page.locator("[data-farsify-card]").count() == 1
     page.evaluate("""() => {
