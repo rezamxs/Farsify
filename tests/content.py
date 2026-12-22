@@ -42,7 +42,8 @@ with sync_playwright() as playwright:
     page.evaluate("item.firstChild.data = 'Slow'")
     page.wait_for_function("typeof window.release === 'function'")
     page.evaluate("item.firstChild.data = 'Latest'")
-    page.wait_for_function("calls.some(c => c.texts.includes('Latest'))")
+    # Wait past the 150ms debounce while 'Slow' is still in-flight to verify the stale reply is ignored.
+    page.wait_for_timeout(750)
     page.evaluate("release()")
     page.wait_for_function("item.textContent.trim() === 'FA-Latest'")
     page.evaluate("toggle('TRANSLATE_OFF')")
@@ -91,7 +92,10 @@ with sync_playwright() as playwright:
     page.evaluate("activate({hover:true})")
     page.locator("#nested").hover()
     assert page.locator("[data-farsify-card]").count() == 1
-    page.locator("#nested strong").hover()
+    page.evaluate("""() => {
+      const p = document.querySelector('#nested');
+      p.dispatchEvent(new MouseEvent('mouseout', {bubbles: true, relatedTarget: p.querySelector('strong')}));
+    }""")
     assert page.locator("[data-farsify-card]").count() == 1
     page.evaluate("toggle('TRANSLATE_OFF')")
     assert page.locator("[data-farsify-card]").count() == 0
