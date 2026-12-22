@@ -220,8 +220,16 @@
   }
 
   let viewport;
-  const observed = new Set();
+  const observed = new Map();
   let progress = { total: 0, done: 0, failed: 0 };
+
+  function boxElement(el) {
+    let cur = el;
+    while (cur && cur.parentElement && getComputedStyle(cur).display === "contents") {
+      cur = cur.parentElement;
+    }
+    return cur;
+  }
 
   function schedule(nodes) {
     const visible = [];
@@ -229,17 +237,19 @@
     for (const node of nodes) {
       const parent = node.parentElement;
       if (!parent || !node.isConnected) continue;
-      if (!positions.has(parent)) {
-        const rect = parent.getBoundingClientRect();
+      const host = boxElement(parent);
+      if (!positions.has(host)) {
+        const rect = host.getBoundingClientRect();
         const inside = rect.bottom > 0 && rect.top < innerHeight &&
           rect.right > 0 && rect.left < innerWidth;
-        positions.set(parent, inside);
-        if (!inside && !observed.has(parent)) {
-          observed.add(parent);
-          viewport.observe(parent);
+        positions.set(host, inside);
+        if (!inside && !observed.has(host)) {
+          observed.set(host, new Set());
+          viewport.observe(host);
         }
       }
-      if (positions.get(parent)) visible.push(node);
+      if (positions.get(host)) visible.push(node);
+      else observed.get(host).add(parent);
     }
     return translateNodes(visible);
   }
@@ -253,10 +263,15 @@
       const visCache = new Map();
       for (const {target, isIntersecting} of entries) {
         if (!isIntersecting || !target.isConnected) continue;
+        const parents = observed.get(target);
         observed.delete(target);
         viewport.unobserve(target);
-        for (const node of target.childNodes) {
-          if (node.nodeType === Node.TEXT_NODE && acceptTextNode(node, visCache)) ready.push(node);
+        if (!parents) continue;
+        for (const p of parents) {
+          if (!p.isConnected) continue;
+          for (const node of p.childNodes) {
+            if (node.nodeType === Node.TEXT_NODE && acceptTextNode(node, visCache)) ready.push(node);
+          }
         }
       }
       if (ready.length) translateNodes(ready).catch(console.error);
@@ -311,7 +326,7 @@
   }
 
   function pruneObserved() {
-    for (const el of observed) {
+    for (const el of observed.keys()) {
       if (!el.isConnected) {
         viewport?.unobserve(el);
         observed.delete(el);
