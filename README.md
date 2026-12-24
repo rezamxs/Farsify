@@ -8,6 +8,10 @@
 
 Translate web pages and selected text into Persian. Farsify starts with visible content and translates more as you scroll.
 
+![ترجمهٔ صفحه از انگلیسی به فارسی و نمایش پاراگراف اصلی با حرکت ماوس](docs/images/page-translation.gif)
+
+*در این نمونهٔ آفلاین، با روشن کردن فارسی‌فای متن صفحه فارسی می‌شود. با بردن نشانگر روی ترجمه، متن انگلیسی را هم می‌بینید.*
+
 **[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۲](https://github.com/rezamxs/Farsify/releases/tag/v2.0.2)**
 
 | Browser / مرورگر | Download / دریافت 2.0.2 |
