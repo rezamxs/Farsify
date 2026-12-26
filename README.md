@@ -1,18 +1,23 @@
 # Farsify | فارسی‌فای
 
 [![CI](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/rezamxs/Farsify)](https://github.com/rezamxs/Farsify/releases/latest)
-[![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/rezamxs/Farsify?sort=semver&style=flat-square&color=087F8C)](https://github.com/rezamxs/Farsify/releases/latest)
+[![Release asset downloads](https://img.shields.io/github/downloads/rezamxs/Farsify/total?style=flat-square&label=asset%20downloads&color=4267AC)](https://github.com/rezamxs/Farsify/releases)
+[![MIT license](https://img.shields.io/badge/license-MIT-42526A?style=flat-square)](LICENSE)
 
-صفحه‌های وب و متن انتخاب‌شده را به فارسی بخوانید. فارسی‌فای ابتدا متن قابل مشاهده را ترجمه می‌کند و با اسکرول سراغ بخش‌های بعدی می‌رود.
+**Read the text on screen first.** Translate a page or a selection into Persian in Chrome or Firefox. Hover to check the original, or keep both languages visible.
 
-Translate web pages and selected text into Persian. Farsify starts with visible content and translates more as you scroll.
+<div dir="rtl">
+
+فارسی‌فای ابتدا متن قابل مشاهده را ترجمه می‌کند و با پیمایش صفحه سراغ بخش‌های بعدی می‌رود. برای ترجمهٔ بخشی از متن، آن را انتخاب و راست‌کلیک کنید.
+
+</div>
+
+**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۲](https://github.com/rezamxs/Farsify/releases/tag/v2.0.2)**
 
 ![ترجمهٔ صفحه از انگلیسی به فارسی و نمایش پاراگراف اصلی با حرکت ماوس](docs/images/page-translation.gif)
 
 *در این نمونهٔ آفلاین، با روشن کردن فارسی‌فای متن صفحه فارسی می‌شود. با بردن نشانگر روی ترجمه، متن انگلیسی را هم می‌بینید.*
-
-**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۲](https://github.com/rezamxs/Farsify/releases/tag/v2.0.2)**
 
 | Browser / مرورگر | Download / دریافت 2.0.2 |
 |---|---|
@@ -21,6 +26,8 @@ Translate web pages and selected text into Persian. Farsify starts with visible 
 
 <a id="persian"></a>
 ## راهنمای فارسی
+
+<div dir="rtl">
 
 ### نصب دستی
 
@@ -50,6 +57,12 @@ Translate web pages and selected text into Persian. Farsify starts with visible 
 ترجمهٔ خودکار برای هر سایت با اجازهٔ شما فعال می‌شود. در حالت آنلاین، متن‌های واجد شرایط یا عبارت انتخابی به سرویس ترجمه ارسال می‌شوند. برای صفحات محرمانه از سرویس آنلاین استفاده نکنید. حالت خودکار برای متن با برچسب انگلیسی ابتدا MyMemory و در صورت خطا گوگل را امتحان می‌کند. برای سایر متن‌ها از تشخیص زبان گوگل استفاده می‌کند. مسیر گوگل (`translate.googleapis.com`) غیررسمی است و ممکن است بدون اعلام قبلی محدود یا تغییر کند. محتوای `iframe`ها و متن‌های دارای الفبای عربی/فارسی (برای جلوگیری از ترجمهٔ دوبارهٔ فارسی) نادیده گرفته می‌شوند و حالت برنامه‌نویسی کلمات تمام‌بزرگ را هم حفظ می‌کند.
 
 حالت محلی به LibreTranslate با پشتیبانی فارسی و بدون کلید روی `127.0.0.1:5000` نیاز دارد. فونت وزیرمتن ممکن است از jsDelivr دریافت شود و در حالت آفلاین یا صفحات با CSP سخت‌گیرانه بارگذاری نشود. متن اصلی و ترجمه در کش محلی مرورگر ذخیره می‌شوند (سقف ۲۰۰۰ مورد و ۴ مگابایت). پاک کردن کش، واژه‌نامه و تنظیمات را حفظ می‌کند.
+
+### چرا پاسخ قدیمی جای متن تازه را نمی‌گیرد؟
+
+اگر متن صفحه هنگام ترجمه عوض شود، افزونه پیش از نمایش نتیجه دوباره متن همان بخش را بررسی می‌کند. اگر تغییر کرده باشد، ترجمهٔ تازه را در صف می‌گذارد. [آزمون مرورگر](tests/content.py) این حالت را با یک پاسخ دیررس بررسی می‌کند.
+
+</div>
 
 <a id="english"></a>
 ## English
@@ -83,6 +96,20 @@ Automatic translation requires permission for each site. Online translation send
 - **Local** sends translation requests to a separately installed LibreTranslate server at `http://127.0.0.1:5000` with Persian support and no API key. Vazirmatn fonts may still load from jsDelivr (unless blocked by CSP or offline).
 
 Embedded `<iframe>` content and Arabic-script text (to avoid re-translating Persian) are skipped. Programming mode also preserves ALL-CAPS words. Source text and translations are cached in browser storage (up to 2,000 entries and 4 MB). Clearing the cache preserves settings and the glossary.
+
+### How page translation works
+
+```mermaid
+flowchart TD
+  A["Visible text"] --> B["Translation request"]
+  B --> C{"Cache hit?"}
+  C -->|Yes| D["Return translation"]
+  C -->|No| E["Selected provider"]
+  E --> D
+  D --> F["Check page text before applying"]
+```
+
+The [content script](content.js) observes scrolling and DOM edits. If the page changes while a request is in flight, it rechecks the text before writing the result. The [browser test](tests/content.py) delays a response, updates the page and checks that the latest text wins. The [background script](background.js) limits its translation cache by both entry count and byte size.
 
 ### Build and test
 
