@@ -13,16 +13,16 @@
 
 </div>
 
-**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۳](https://github.com/rezamxs/Farsify/releases/tag/v2.0.3)**
+**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۴](https://github.com/rezamxs/Farsify/releases/tag/v2.0.4)**
 
 ![ترجمهٔ صفحه از انگلیسی به فارسی و نمایش پاراگراف اصلی با حرکت ماوس](docs/images/page-translation.gif)
 
 *در این نمونهٔ آفلاین، با روشن کردن فارسی‌فای متن صفحه فارسی می‌شود. با بردن نشانگر روی ترجمه، متن انگلیسی را هم می‌بینید.*
 
-| Browser / مرورگر | Download / دریافت 2.0.3 |
+| Browser / مرورگر | Download / دریافت 2.0.4 |
 |---|---|
-| Firefox | [firefox-farsify-v2.0.3.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.3/firefox-farsify-v2.0.3.zip) |
-| Chrome, Edge, Brave, Opera | [chrome-farsify-v2.0.3.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.3/chrome-farsify-v2.0.3.zip) |
+| Firefox | [firefox-farsify-v2.0.4.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.4/firefox-farsify-v2.0.4.zip) |
+| Chrome, Edge, Brave, Opera | [chrome-farsify-v2.0.4.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.4/chrome-farsify-v2.0.4.zip) |
 
 <a id="persian"></a>
 ## راهنمای فارسی
@@ -44,6 +44,10 @@
 - در تنظیمات، نمایش دوزبانه یا نمایش اصل متن با حرکت موس را انتخاب کنید. فونت، اندازه، ضخامت، فاصلهٔ خطوط و تم هم قابل تغییرند. در پایان «ذخیره و اعمال تنظیمات» را بزنید.
 - در واژه‌نامه هر خط را به شکل `API = رابط برنامه‌نویسی` بنویسید. حالت برنامه‌نویسی الگوهای رایج کد را حفظ می‌کند. حالت چت هنگام تولید پاسخ کمی صبر می‌کند.
 - درصد پیشرفت مربوط به متن‌های واردشده به صف است و با اسکرول تغییر می‌کند. تعداد موارد ناموفق جدا نمایش داده می‌شود.
+
+### تغییرات ۲.۰.۴
+
+- افزودن بررسی خودکار آخرین ریلیز گیت‌هاب (با کش ۶ ساعته): وقتی نسخهٔ جدیدتری منتشر شده باشد، استفاده از افزونه تا زمان نصب نسخهٔ تازه متوقف می‌شود و هشدار همراه با لینک دانلود در پاپ‌آپ نمایش داده می‌شود. در حالت آفلاین یا خطای موقت شبکه، افزونه بدون اختلال به کار خود ادامه می‌دهد.
 
 ### تغییرات ۲.۰.۳
 
@@ -86,6 +90,10 @@ Extract the ZIP for your browser from the table above.
 Toggle translation with the toolbar switch or `Alt+Shift+F`. Turn it off to restore the page. Select text and right-click to translate a selection. Press Esc to dismiss the result.
 
 Choose bilingual reading or hover for original text. Adjust the theme, typeface, size, weight and line spacing, then save. Add one glossary entry per line, such as `API = رابط برنامه‌نویسی`. Programming mode preserves common code patterns. Streaming mode waits for a pause in changing text. Progress covers queued text nodes and can change as you scroll.
+
+### What's new in 2.0.4
+
+- Check GitHub Releases automatically (cached for 6 hours) and require updating before translating when a newer release is available, showing an update alert with a direct download link in the popup. Offline or transient network errors fail open so normal usage is unaffected.
 
 ### What's new in 2.0.3
 
