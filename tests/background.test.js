@@ -357,3 +357,77 @@ test("loadCache retries after a transient storage failure and fetchWithRetry use
   assert.equal(signals.length, 2);
   assert.notEqual(signals[0], signals[1]);
 });
+
+test("mandatory update gate blocks translation when newer release exists and fails open offline", async () => {
+  const event = { addListener() {} };
+  const store = {};
+  let mode = "newer";
+  let fetchCalls = 0;
+  const browser = {
+    runtime: { id: "t", getURL: p => "ext://" + p, getManifest: () => ({ version: "2.0.3" }), onMessage: event },
+    tabs: { onUpdated: event, onRemoved: event, get: async () => ({ url: "https://example.com" }) },
+    storage: {
+      local: {
+        get: async k => typeof k === "string" ? { [k]: store[k] } : { ...store },
+        set: async obj => Object.assign(store, obj),
+      },
+      session: { get: async () => ({ tab_1: "https://example.com" }), remove: async () => {} },
+    },
+  };
+  const ctx = vm.createContext({
+    browser, TextEncoder, AbortSignal, URL, console: { warn() {} },
+    async fetch() {
+      fetchCalls++;
+      if (mode === "offline") throw new Error("network down");
+      if (mode === "newer") {
+        return {
+          ok: true,
+          json: async () => ({
+            tag_name: "v2.1.0",
+            html_url: "https://github.com/rezamxs/Farsify/releases/tag/v2.1.0",
+            draft: false,
+            prerelease: false,
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          tag_name: "v2.0.3",
+          html_url: "https://github.com/rezamxs/Farsify/releases/tag/v2.0.3",
+        }),
+      };
+    },
+  });
+  vm.runInContext(fs.readFileSync("background.js", "utf8"), ctx);
+
+  assert.equal(ctx.isNewerVersion("v2.1.0", "2.0.3"), true);
+  assert.equal(ctx.isNewerVersion("2.0.3", "2.0.3"), false);
+  assert.equal(ctx.isNewerVersion("2.0.2", "2.0.3"), false);
+
+  const popup = { id: "t", url: "ext://popup.html" };
+  const tabSender = { id: "t", tab: { id: 1 }, frameId: 0, url: "https://example.com/" };
+
+  const blocked = await ctx.handle({ type: "CHECK_UPDATE" }, popup);
+  assert.equal(blocked.updateRequired, true);
+  assert.equal(blocked.latestVersion, "2.1.0");
+  assert.equal(fetchCalls, 1);
+
+  // Cached result prevents duplicate GitHub API calls and blocks translation
+  const batchRes = await ctx.handle({ type: "TRANSLATE_BATCH", texts: ["hello"] }, tabSender);
+  assert.equal(batchRes.ok, false);
+  assert.equal(batchRes.updateRequired, true);
+  assert.equal(fetchCalls, 1);
+
+  // Force recheck on matching version clears the gate
+  mode = "same";
+  const cleared = await ctx.handle({ type: "CHECK_UPDATE", force: true }, popup);
+  assert.equal(cleared.updateRequired, false);
+
+  // Offline / error fails open when no newer version is cached
+  delete store.update_check_v1;
+  mode = "offline";
+  const offline = await ctx.handle({ type: "CHECK_UPDATE", force: true }, popup);
+  assert.equal(offline.updateRequired, false);
+  assert.equal(offline.offline, true);
+});

@@ -31,6 +31,43 @@ function follow(tabId) {
 }
 
 let revision = 0;
+let updateBlocked = false;
+
+function showUpdateGate(info) {
+  const gate = document.getElementById("updateGate");
+  const detail = document.getElementById("updateDetail");
+  const link = document.getElementById("updateLink");
+  const recheck = document.getElementById("recheckUpdate");
+  const blocked = Boolean(info?.updateRequired);
+  updateBlocked = blocked;
+  gate.hidden = !blocked;
+  if (blocked) {
+    detail.textContent = `نسخهٔ فعلی: v${info.currentVersion} · نسخهٔ جدید: v${info.latestVersion}. برای ادامهٔ استفاده از افزونه باید به‌روزرسانی کنید.`;
+    if (info.releaseUrl) link.href = info.releaseUrl;
+    clearInterval(timer);
+    bar.hidden = true;
+    toggle.disabled = true;
+    document.getElementById("auto").disabled = true;
+    document.getElementById("save").disabled = true;
+    statusLabel.textContent = "نیاز به به‌روزرسانی افزونه";
+  }
+  if (recheck && !recheck.dataset.wired) {
+    recheck.dataset.wired = "1";
+    recheck.onclick = async () => {
+      recheck.disabled = true;
+      try {
+        const next = await api.runtime.sendMessage({ type: "CHECK_UPDATE", force: true });
+        showUpdateGate(next);
+        if (!next?.updateRequired) {
+          document.getElementById("save").disabled = false;
+          await init();
+        }
+      } finally {
+        recheck.disabled = false;
+      }
+    };
+  }
+}
 
 async function init() {
   toggle.disabled = true;
@@ -39,6 +76,9 @@ async function init() {
     if (!tab) return;
     const tabId = tab.id;
     await settings(tab);
+    const updateInfo = await api.runtime.sendMessage({ type: "CHECK_UPDATE" }).catch(() => null);
+    showUpdateGate(updateInfo);
+    if (updateBlocked) return;
     const state = await api.runtime.sendMessage({ type: "GET_STATE", tabId });
     toggle.checked = !!state?.on;
     syncHero();
@@ -61,6 +101,12 @@ async function update(tabId) {
   try {
     const res = await api.runtime.sendMessage({ type: "SET_STATE", tabId, on });
     if (request !== revision) return;
+    if (res?.updateRequired) {
+      toggle.checked = false;
+      syncHero();
+      showUpdateGate(res);
+      return;
+    }
     if (res?.ok === false && !res.active) {
       toggle.checked = !on;
       syncHero();

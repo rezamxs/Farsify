@@ -1,5 +1,111 @@
 const api = globalThis.browser ?? chrome;
 
+const UPDATE_CACHE_KEY = "update_check_v1";
+const UPDATE_CHECK_TTL_MS = 6 * 60 * 60 * 1000;
+const LATEST_RELEASE_API = "https://api.github.com/repos/rezamxs/Farsify/releases/latest";
+const LATEST_RELEASE_PAGE = "https://github.com/rezamxs/Farsify/releases/latest";
+
+function parseVersion(value) {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/i.exec(String(value || "").trim());
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+function isNewerVersion(latest, current) {
+  const a = parseVersion(latest);
+  const b = parseVersion(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
+}
+
+let updateCheckInFlight = null;
+
+async function checkForUpdate(force = false) {
+  const currentVersion = api.runtime?.getManifest?.()?.version || "0.0.0";
+  if (!parseVersion(currentVersion) || typeof api.storage?.local?.get !== "function") {
+    return { updateRequired: false, currentVersion, latestVersion: null, releaseUrl: LATEST_RELEASE_PAGE };
+  }
+
+  const now = Date.now();
+  let cached = null;
+  try {
+    const stored = await api.storage.local.get(UPDATE_CACHE_KEY);
+    const raw = stored?.[UPDATE_CACHE_KEY];
+    if (raw && typeof raw === "object" && raw.currentVersion === currentVersion) {
+      cached = raw;
+    }
+  } catch {
+    // Ignore storage read errors and fall through to network check.
+  }
+
+  if (!force && cached && Number.isFinite(cached.checkedAt) && now - cached.checkedAt < UPDATE_CHECK_TTL_MS) {
+    return {
+      updateRequired: Boolean(cached.updateRequired && isNewerVersion(cached.latestVersion, currentVersion)),
+      currentVersion,
+      latestVersion: cached.latestVersion || null,
+      releaseUrl: cached.releaseUrl || LATEST_RELEASE_PAGE,
+      checkedAt: cached.checkedAt,
+    };
+  }
+
+  if (updateCheckInFlight && !force) return updateCheckInFlight;
+
+  const task = (async () => {
+    try {
+      const res = await fetch(LATEST_RELEASE_API, {
+        headers: { Accept: "application/vnd.github+json" },
+        redirect: "error",
+        credentials: "omit",
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) throw new Error("Update check HTTP " + res.status);
+      const data = await res.json();
+      const latestVersion = typeof data?.tag_name === "string" ? data.tag_name.replace(/^v/i, "").trim() : "";
+      if (!parseVersion(latestVersion)) throw new Error("Invalid release version");
+      const releaseUrl =
+        typeof data?.html_url === "string" && data.html_url.startsWith("https://github.com/rezamxs/Farsify/releases/")
+          ? data.html_url
+          : LATEST_RELEASE_PAGE;
+      const updateRequired = !data?.draft && !data?.prerelease && isNewerVersion(latestVersion, currentVersion);
+      const record = {
+        checkedAt: Date.now(),
+        currentVersion,
+        latestVersion,
+        releaseUrl,
+        updateRequired,
+      };
+      await api.storage.local.set?.({ [UPDATE_CACHE_KEY]: record }).catch(() => {});
+      return record;
+    } catch {
+      // Fail open on network/rate-limit errors, unless a newer release was already confirmed for this version.
+      if (cached && cached.updateRequired && isNewerVersion(cached.latestVersion, currentVersion)) {
+        return {
+          updateRequired: true,
+          currentVersion,
+          latestVersion: cached.latestVersion,
+          releaseUrl: cached.releaseUrl || LATEST_RELEASE_PAGE,
+          checkedAt: cached.checkedAt,
+          offline: true,
+        };
+      }
+      return {
+        updateRequired: false,
+        currentVersion,
+        latestVersion: null,
+        releaseUrl: LATEST_RELEASE_PAGE,
+        offline: true,
+      };
+    }
+  })().finally(() => {
+    updateCheckInFlight = null;
+  });
+
+  if (!force) updateCheckInFlight = task;
+  return task;
+}
+
 async function fetchWithRetry(url, init, timeoutMs = 6000) {
   const attempt = () => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   const res = await attempt();
@@ -283,6 +389,10 @@ async function applyPage(tabId, on, expectedOrigin, action) {
     await api.tabs.sendMessage(tabId, {type:"TRANSLATE_OFF"}).catch(() => {});
     return {ok:true};
   }
+  const update = await checkForUpdate(false);
+  if (update.updateRequired) {
+    return { ok: false, updateRequired: true, currentVersion: update.currentVersion, latestVersion: update.latestVersion, releaseUrl: update.releaseUrl };
+  }
   const tab = await api.tabs.get(tabId);
   if (!/^https?:/.test(tab.url)) throw Error("Unsupported tab");
   const origin = new URL(tab.url).origin;
@@ -360,6 +470,11 @@ api.contextMenus?.onClicked.addListener(async (info,tab) => {
     await api.scripting.executeScript({target:{tabId:tab.id},files:["content.js"]});
     const reply = await api.tabs.sendMessage(tab.id,{type:"SELECTION_START",id,origin});
     if (!reply?.ok) return;
+    const update = await checkForUpdate(false);
+    if (update.updateRequired) {
+      await api.tabs.sendMessage(tab.id,{type:"SELECTION",id,origin,text:`نسخهٔ جدید (v${update.latestVersion}) منتشر شده است. برای ادامهٔ استفاده افزونه را به‌روزرسانی کنید.`});
+      return;
+    }
     if (info.selectionText.length > MAX_SELECTION_CHARS) {
       await api.tabs.sendMessage(tab.id,{type:"SELECTION",id,origin,text:"متن انتخاب‌شده بیش از حد طولانی است."});
       return;
@@ -376,6 +491,9 @@ async function handle(msg, sender) {
   if (!msg || typeof msg !== "object" || sender.id !== api.runtime.id) return {ok:false};
   if (msg.type !== "TRANSLATE_BATCH" && sender.url !== api.runtime.getURL("popup.html")) {
     return {ok:false};
+  }
+  if (msg.type === "CHECK_UPDATE") {
+    return checkForUpdate(Boolean(msg.force));
   }
   if (msg.type === "FORGET_SITE") {
     const session = await api.storage.session.get(null);
@@ -394,6 +512,10 @@ async function handle(msg, sender) {
   }
   if (msg.type === "TRANSLATE_BATCH") {
     if (!Array.isArray(msg.texts)) return {ok:false};
+    const update = await checkForUpdate(false);
+    if (update.updateRequired) {
+      return {ok:false, updateRequired:true, currentVersion:update.currentVersion, latestVersion:update.latestVersion, releaseUrl:update.releaseUrl};
+    }
     const {prefs = {}} = await api.storage.local.get("prefs");
     if (!sender.tab || sender.frameId !== 0 || !await enabled(sender.tab.id,sender.url)) return {ok:false};
     const translations = await Promise.all(msg.texts.map((text,i) => translateText(text,!!msg.english?.[i],prefs)));
