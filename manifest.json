@@ -11,7 +11,8 @@
   ],
   "host_permissions": [
     "https://api.mymemory.translated.net/*",
-    "https://translate.googleapis.com/*"
+    "https://translate.googleapis.com/*",
+    "https://api.github.com/repos/rezamxs/Farsify/*"
   ],
   "action": {
     "default_popup": "popup.html",
