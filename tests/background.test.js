@@ -282,3 +282,78 @@ test("onInstalled recreates context menu cleanly and onCommand handles missing t
   assert.deepEqual(log, ["removeAll","create:persian"]);
   await listeners.cmd("toggle", undefined);
 });
+
+test("translateText skips Persian fragments and preserves balanced URL parentheses", async () => {
+  const {calls, translateText} = setup();
+  const mixed = "این تابع getData() را صدا می‌زند";
+  assert.equal(await translateText(mixed, true, {code:true}), mixed);
+  assert.equal(calls.length, 0);
+  const wiki = "See https://en.wikipedia.org/wiki/Foo_(bar) now";
+  assert.equal(await translateText(wiki, false, {engine:"google", code:true}), wiki);
+  assert.deepEqual(calls.map(u => u.searchParams.get("q")), ["See", "now"]);
+  calls.length = 0;
+  const paren = "(https://example.com)";
+  assert.equal(await translateText(paren, false, {engine:"google", code:true}), paren);
+  assert.equal(calls.length, 0);
+});
+
+test("setPage serializes concurrent enable and disable per tab", async () => {
+  const event = {addListener() {}};
+  const session = {};
+  let resolveSet;
+  const browser = {
+    storage:{
+      local:{get:async()=>({prefs:{}})},
+      session:{
+        set:obj=>new Promise(r=>{resolveSet=()=>{Object.assign(session,obj);r();};}),
+        remove:async k=>{delete session[k];},
+        get:async k=>({[k]:session[k]})
+      }
+    },
+    tabs:{get:async()=>({url:"https://example.com/a"}),sendMessage:async()=>({active:true}),onUpdated:event,onRemoved:event},
+    scripting:{executeScript:async()=>{}},
+    runtime:{onMessage:event}
+  };
+  const ctx = vm.createContext({browser,TextEncoder,AbortSignal,URL});
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  const pOn = ctx.setPage(1, true);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  const pOff = ctx.setPage(1, false);
+  resolveSet();
+  await Promise.all([pOn, pOff]);
+  assert.equal(session.tab_1, undefined);
+});
+
+test("loadCache retries after a transient storage failure and fetchWithRetry uses fresh AbortSignals", async () => {
+  const event = {addListener() {}};
+  let storageCalls = 0;
+  const signals = [];
+  const browser = {
+    runtime:{id:"t",getURL:p=>"ext://"+p,onMessage:event},
+    tabs:{onUpdated:event,onRemoved:event},
+    storage:{local:{
+      get:async()=>{
+        storageCalls++;
+        if (storageCalls === 1) throw new Error("transient");
+        return {translation_cache_v2:{"auto:hi":"سلام"}};
+      }
+    }}
+  };
+  const ctx = vm.createContext({
+    browser,TextEncoder,AbortSignal,URL,console:{warn(){}},
+    setTimeout:fn=>{fn();return 1;},
+    async fetch(url, init){
+      signals.push(init.signal);
+      return {ok:false,status:503,headers:{get:()=>null}};
+    }
+  });
+  vm.runInContext(fs.readFileSync("background.js","utf8"),ctx);
+  const popup = {id:"t",url:"ext://popup.html"};
+  assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count, 0);
+  assert.equal((await ctx.handle({type:"CACHE_INFO"},popup)).count, 1);
+  assert.equal(storageCalls, 2);
+  await ctx.fetchWithRetry("https://example.com", {redirect:"error"}, 6000);
+  assert.equal(signals.length, 2);
+  assert.notEqual(signals[0], signals[1]);
+});

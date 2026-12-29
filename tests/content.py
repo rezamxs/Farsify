@@ -101,7 +101,7 @@ with sync_playwright() as playwright:
     page.evaluate("toggle('TRANSLATE_OFF')")
     assert page.locator("[data-farsify-card]").count() == 0
     page.evaluate("""() => {
-      document.body.innerHTML = '<p>Привет</p><p>你好</p><p>سلام دنیا</p><p style="display:contents">Visible</p>';
+      document.body.innerHTML = '<div style="display:none"><p style="display:contents">Hidden</p></div><p>Привет</p><p>你好</p><p>سلام دنیا</p><p style="display:contents">Visible</p>';
       calls.length = 0;
     }""")
     page.evaluate("toggle('TRANSLATE_ON')")

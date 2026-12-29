@@ -13,16 +13,16 @@
 
 </div>
 
-**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۲](https://github.com/rezamxs/Farsify/releases/tag/v2.0.2)**
+**[English guide](#english) · [راهنمای فارسی](#persian) · [Release notes / تغییرات ۲.۰.۳](https://github.com/rezamxs/Farsify/releases/tag/v2.0.3)**
 
 ![ترجمهٔ صفحه از انگلیسی به فارسی و نمایش پاراگراف اصلی با حرکت ماوس](docs/images/page-translation.gif)
 
 *در این نمونهٔ آفلاین، با روشن کردن فارسی‌فای متن صفحه فارسی می‌شود. با بردن نشانگر روی ترجمه، متن انگلیسی را هم می‌بینید.*
 
-| Browser / مرورگر | Download / دریافت 2.0.2 |
+| Browser / مرورگر | Download / دریافت 2.0.3 |
 |---|---|
-| Firefox | [firefox-farsify-v2.0.2.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.2/firefox-farsify-v2.0.2.zip) |
-| Chrome, Edge, Brave, Opera | [chrome-farsify-v2.0.2.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.2/chrome-farsify-v2.0.2.zip) |
+| Firefox | [firefox-farsify-v2.0.3.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.3/firefox-farsify-v2.0.3.zip) |
+| Chrome, Edge, Brave, Opera | [chrome-farsify-v2.0.3.zip](https://github.com/rezamxs/Farsify/releases/download/v2.0.3/chrome-farsify-v2.0.3.zip) |
 
 <a id="persian"></a>
 ## راهنمای فارسی
@@ -44,6 +44,13 @@
 - در تنظیمات، نمایش دوزبانه یا نمایش اصل متن با حرکت موس را انتخاب کنید. فونت، اندازه، ضخامت، فاصلهٔ خطوط و تم هم قابل تغییرند. در پایان «ذخیره و اعمال تنظیمات» را بزنید.
 - در واژه‌نامه هر خط را به شکل `API = رابط برنامه‌نویسی` بنویسید. حالت برنامه‌نویسی الگوهای رایج کد را حفظ می‌کند. حالت چت هنگام تولید پاسخ کمی صبر می‌کند.
 - درصد پیشرفت مربوط به متن‌های واردشده به صف است و با اسکرول تغییر می‌کند. تعداد موارد ناموفق جدا نمایش داده می‌شود.
+
+### تغییرات ۲.۰.۳
+
+- بازطراحی کامل پاپ‌آپ با تم روشن و تاریکِ خوانا، کنتراست بالا، عرض ثابت `360px` و هماهنگی کارت شناور ترجمه با هویت بصری جدید.
+- جایگزینی آیکون با مونوگرام چندسایزهٔ «ف» (`16`/`32`/`48`/`128` پیکسل) برای وضوح در نوار ابزار مرورگر.
+- رفع ارسال قطعات تماماً فارسی به API در ترکیب فارسی و کد/واژه‌نامه و حفظ پرانتز متوازن در URLها (مثل ویکی‌پدیا).
+- سریال‌سازی روشن/خاموش‌کردن هر تب و نوشتن/پاک‌کردن کش، بازیابی `loadCache` پس از خطای موقت، ساخت `AbortSignal` تازه در هر تلاش retry و گارد `display: contents` داخل `display: none` و `relatedTarget instanceof Node`.
 
 ### تغییرات ۲.۰.۲
 
@@ -79,6 +86,13 @@ Extract the ZIP for your browser from the table above.
 Toggle translation with the toolbar switch or `Alt+Shift+F`. Turn it off to restore the page. Select text and right-click to translate a selection. Press Esc to dismiss the result.
 
 Choose bilingual reading or hover for original text. Adjust the theme, typeface, size, weight and line spacing, then save. Add one glossary entry per line, such as `API = رابط برنامه‌نویسی`. Programming mode preserves common code patterns. Streaming mode waits for a pause in changing text. Progress covers queued text nodes and can change as you scroll.
+
+### What's new in 2.0.3
+
+- Redesign the popup with refined light and dark themes, high-contrast controls, a fixed `360px` width that avoids Chromium's initial shrink-to-fit collapse, and a matching in-page translation card.
+- Replace the icon with a crisp multi-size Persian monogram (`16`, `32`, `48` and `128` px) for sharp toolbar rendering.
+- Stop sending pure Persian fragments to translation APIs when mixed with code or glossary terms, and preserve balanced parentheses in URLs.
+- Serialize per-tab enable/disable and cache persist/remove operations, retry `loadCache()` after transient storage failures, create a fresh `AbortSignal` per retry, and guard `display: none` ancestors of `display: contents` elements and `relatedTarget instanceof Node`.
 
 ### What's new in 2.0.2
 

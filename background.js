@@ -1,11 +1,12 @@
 const api = globalThis.browser ?? chrome;
 
-async function fetchWithRetry(url, init) {
-  const res = await fetch(url, init);
+async function fetchWithRetry(url, init, timeoutMs = 6000) {
+  const attempt = () => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  const res = await attempt();
   if (res.status === 429 || (res.status >= 500 && res.status < 600)) {
     const waitMs = Math.min(2000, Math.max(200, Number(res.headers?.get?.("Retry-After")) * 1000 || 400));
     await new Promise(resolve => setTimeout(resolve, waitMs));
-    return fetch(url, init);
+    return attempt();
   }
   return res;
 }
@@ -13,7 +14,7 @@ async function fetchWithRetry(url, init) {
 async function myMemory(text) {
   const url = "https://api.mymemory.translated.net/get?q=" +
     encodeURIComponent(text) + "&langpair=en|fa";
-  const res = await fetchWithRetry(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
+  const res = await fetchWithRetry(url, { redirect:"error", credentials:"omit" }, 6000);
   if (!res.ok) throw new Error("MyMemory HTTP error");
   const data = await res.json();
   const t = data?.responseData?.translatedText;
@@ -31,7 +32,7 @@ async function myMemory(text) {
 async function google(text) {
   const url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fa&dt=t&q=" +
     encodeURIComponent(text);
-  const res = await fetchWithRetry(url, { redirect:"error", credentials:"omit", signal: AbortSignal.timeout(6000) });
+  const res = await fetchWithRetry(url, { redirect:"error", credentials:"omit" }, 6000);
   if (!res.ok) throw new Error("Google HTTP error");
   const data = await res.json();
   const segments = Array.isArray(data?.[0]) ? data[0] : [];
@@ -72,6 +73,7 @@ const cache = new Map(); // متن اصلی → ترجمه (ترتیب درج = 
 let cacheBytes = 0;
 let cacheLoaded = null;
 let persistTimer = null;
+let storageOp = Promise.resolve();
 
 function entryBytes(k, v) {
   return cacheEncoder.encode(k).length + cacheEncoder.encode(v).length + 6;
@@ -90,7 +92,10 @@ function loadCache() {
         }
         trimCache();
       }
-    }).catch(err => console.warn("Farsify cache load failed:", err));
+    }).catch(err => {
+      cacheLoaded = null;
+      console.warn("Farsify cache load failed:", err);
+    });
   }
   return cacheLoaded;
 }
@@ -107,8 +112,11 @@ function persistCache() {
   if (persistTimer) return;
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    api.storage.local.set({ [CACHE_KEY]: Object.fromEntries(cache) })
-      .catch(err => console.warn("Farsify cache persist failed:", err));
+    const snapshot = Object.fromEntries(cache);
+    storageOp = storageOp.then(() =>
+      api.storage.local.set({ [CACHE_KEY]: snapshot })
+        .catch(err => console.warn("Farsify cache persist failed:", err))
+    );
   }, 500);
 }
 
@@ -219,6 +227,10 @@ function escapeTerm(word) {
   return lead + escaped + trail;
 }
 
+function hasTranslatableLetter(text) {
+  return /\p{L}/u.test(text.replace(/\p{Script=Arabic}+/gu, ""));
+}
+
 async function translateText(text, english, prefs) {
   const route = ["local","memory"].includes(prefs.engine) ? prefs.engine : prefs.engine !== "google" && english;
   const terms = new Map();
@@ -228,7 +240,7 @@ async function translateText(text, english, prefs) {
   }
   const patterns = [];
   // Code/URL/domain patterns run before glossary terms so partial keys cannot corrupt domains.
-  if (prefs.code) patterns.push(String.raw`https?://[^\s"'<>]*[^\s"'<>.,;:!?)\]]|\b\w+(?:\.\w+)+\b|\b\w+\(\)|\b\w+_\w+\b|\b[a-z]+[A-Z]\w*\b|\b[A-Z]{2,}\b`);
+  if (prefs.code) patterns.push(String.raw`https?://(?:[^\s"'<>().,;:!?\])]+|\([^\s"'<>()]*\)|[.,;:!?\]](?=[^\s"'<>]))+|\b\w+(?:\.\w+)+\b|\b\w+\(\)|\b\w+_\w+\b|\b[a-z]+[A-Z]\w*\b|\b[A-Z]{2,}\b`);
   for (const word of [...terms.keys()].sort((a,b) => b.length-a.length)) patterns.push(escapeTerm(word));
   if (!patterns.length) return translateOne(text, route);
   const fragments = text.split(new RegExp("(" + patterns.join("|") + ")", "gu"));
@@ -236,7 +248,7 @@ async function translateText(text, english, prefs) {
   for (let i=0; i<fragments.length; i++) {
     const part = fragments[i];
     if (i % 2) fragments[i] = terms.get(part) || part;
-    else if (/\p{L}/u.test(part)) {
+    else if (hasTranslatableLetter(part)) {
       const trimmed = part.trim();
       tasks.push(translateOne(trimmed, route).then(result => {
         if (!result) return false;
@@ -250,15 +262,18 @@ async function translateText(text, english, prefs) {
 }
 
 const tabActions = new Map();
+const tabQueues = new Map();
 
-async function setPage(tabId, on, expectedOrigin) {
+function setPage(tabId, on, expectedOrigin) {
   const action = Symbol();
   tabActions.set(tabId, action);
-  try {
-    return await applyPage(tabId, on, expectedOrigin, action);
-  } finally {
+  const prev = tabQueues.get(tabId) || Promise.resolve();
+  const next = prev.catch(() => {}).then(() => applyPage(tabId, on, expectedOrigin, action));
+  tabQueues.set(tabId, next);
+  return next.finally(() => {
     if (tabActions.get(tabId) === action) tabActions.delete(tabId);
-  }
+    if (tabQueues.get(tabId) === next) tabQueues.delete(tabId);
+  });
 }
 
 async function applyPage(tabId, on, expectedOrigin, action) {
@@ -313,6 +328,7 @@ api.tabs.onUpdated.addListener(async (id, info, tab) => {
 });
 api.tabs.onRemoved.addListener(id => {
   tabActions.delete(id);
+  tabQueues.delete(id);
   api.storage.session.remove("tab_" + id);
 });
 
@@ -368,10 +384,14 @@ async function handle(msg, sender) {
     return {ok:true};
   }
   if (msg.type === "GET_STATE") {
+    if (!Number.isInteger(msg.tabId)) return {ok:false};
     const tab = await api.tabs.get(msg.tabId);
     return {on:await enabled(msg.tabId,tab.url)};
   }
-  if (msg.type === "SET_STATE") return setPage(msg.tabId,msg.on);
+  if (msg.type === "SET_STATE") {
+    if (!Number.isInteger(msg.tabId)) return {ok:false};
+    return setPage(msg.tabId,msg.on);
+  }
   if (msg.type === "TRANSLATE_BATCH") {
     if (!Array.isArray(msg.texts)) return {ok:false};
     const {prefs = {}} = await api.storage.local.get("prefs");
@@ -387,7 +407,8 @@ async function handle(msg, sender) {
       persistTimer = null;
       cache.clear();
       cacheBytes = 0;
-      await api.storage.local.remove([CACHE_KEY,"translation_cache"]);
+      storageOp = storageOp.then(() => api.storage.local.remove([CACHE_KEY,"translation_cache"]));
+      await storageOp;
     }
     return {count:cache.size,bytes:cacheBytes};
   }

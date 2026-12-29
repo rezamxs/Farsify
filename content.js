@@ -43,12 +43,14 @@
     const shadow = card.attachShadow({mode:"closed"});
     const box = document.createElement("div");
     box.dir = "auto";
-    box.style.cssText = "background:#22213b;color:white;padding:13px 17px;border-radius:14px;font:15px/1.8 Tahoma,sans-serif;box-shadow:0 6px 25px #0003;white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto";
+    box.style.cssText = "background:#172026;color:#F1F4F3;border:1px solid #2A3A40;padding:12px 16px;border-radius:12px;font:14px/1.75 Vazirmatn,VazirmatnExt,'Segoe UI',Tahoma,sans-serif;box-shadow:0 12px 32px rgba(0,0,0,0.28);white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto";
     if (pinned) {
       const close = document.createElement("button");
       close.textContent = "×";
       close.setAttribute("aria-label","بستن");
-      close.style.cssText = "float:left;color:white;background:none;border:0;cursor:pointer;font-size:21px";
+      close.style.cssText = "float:left;margin-right:10px;width:24px;height:24px;line-height:22px;text-align:center;color:#98A6AE;background:rgba(255,255,255,0.06);border:0;border-radius:6px;cursor:pointer;font-size:17px";
+      close.onmouseenter = () => { close.style.color = "#FFFFFF"; close.style.background = "rgba(56,178,166,0.28)"; };
+      close.onmouseleave = () => { close.style.color = "#98A6AE"; close.style.background = "rgba(255,255,255,0.06)"; };
       close.onclick = dismiss;
       box.append(close);
       card.style.right = "16px";
@@ -75,7 +77,7 @@
   document.addEventListener("mouseout", event => {
     if (!pinned && card) {
       const from = event.target?.closest?.("[fa-trans-applied]");
-      if (!from || !from.contains(event.relatedTarget)) dismiss();
+      if (!from || !(event.relatedTarget instanceof Node && from.contains(event.relatedTarget))) dismiss();
     }
   });
   document.addEventListener("keydown", event => { if (event.key === "Escape") dismiss(); });
@@ -105,11 +107,22 @@
     return /\p{L}/u.test(text.replace(/\p{Script=Arabic}+/gu, ""));
   }
 
+  function boxElement(el) {
+    let cur = el;
+    while (cur && cur.parentElement && getComputedStyle(cur).display === "contents") {
+      cur = cur.parentElement;
+    }
+    return cur;
+  }
+
   function isParentVisible(parent, visCache) {
     if (visCache?.has(parent)) return visCache.get(parent);
     const style = getComputedStyle(parent);
-    const visible = style.visibility === "visible" &&
-      (style.display === "contents" || parent.getClientRects().length > 0);
+    let visible = style.visibility === "visible";
+    if (visible) {
+      const box = style.display === "contents" ? boxElement(parent) : parent;
+      visible = !!box && box.getClientRects().length > 0;
+    }
     visCache?.set(parent, visible);
     return visible;
   }
@@ -222,14 +235,6 @@
   let viewport;
   const observed = new Map();
   let progress = { total: 0, done: 0, failed: 0 };
-
-  function boxElement(el) {
-    let cur = el;
-    while (cur && cur.parentElement && getComputedStyle(cur).display === "contents") {
-      cur = cur.parentElement;
-    }
-    return cur;
-  }
 
   function schedule(nodes) {
     const visible = [];

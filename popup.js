@@ -1,8 +1,13 @@
 const api = globalThis.browser ?? chrome;
+const hero = document.getElementById("hero");
 const toggle = document.getElementById("toggle");
 const statusLabel = document.getElementById("status");
 const bar = document.getElementById("progress");
 let timer;
+
+function syncHero() {
+  hero?.classList.toggle("is-on", toggle.checked);
+}
 
 function follow(tabId) {
   const request = revision;
@@ -31,10 +36,12 @@ async function init() {
   toggle.disabled = true;
   try {
     const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+    if (!tab) return;
     const tabId = tab.id;
     await settings(tab);
     const state = await api.runtime.sendMessage({ type: "GET_STATE", tabId });
     toggle.checked = !!state?.on;
+    syncHero();
     if (toggle.checked) follow(tabId);
     toggle.addEventListener("change", () => update(tabId));
     toggle.disabled = !/^https?:/.test(tab.url);
@@ -46,6 +53,7 @@ async function init() {
 async function update(tabId) {
   const request = ++revision;
   const on = toggle.checked;
+  syncHero();
   clearInterval(timer);
   bar.hidden = true;
   if (on) follow(tabId);
@@ -55,6 +63,7 @@ async function update(tabId) {
     if (request !== revision) return;
     if (res?.ok === false && !res.active) {
       toggle.checked = !on;
+      syncHero();
       clearInterval(timer);
       statusLabel.textContent = "تغییر وضعیت صفحه انجام نشد";
       return;
@@ -70,6 +79,7 @@ async function update(tabId) {
     if (request === revision) {
       clearInterval(timer);
       toggle.checked = !on;
+      syncHero();
       statusLabel.textContent = "خطا در ارتباط با افزونه";
     }
   }
@@ -123,6 +133,7 @@ async function settings(tab) {
         clearInterval(timer);
         bar.hidden = true;
         toggle.checked = false;
+        syncHero();
         statusLabel.textContent = "";
         el("notice").textContent = "ترجمهٔ خودکار و ترجمهٔ تب‌های باز این سایت خاموش شد.";
       } else {
@@ -144,9 +155,9 @@ async function settings(tab) {
     el("usage").textContent = info.count.toLocaleString("fa-IR") + " مورد · " +
       Math.ceil(info.bytes / 1024).toLocaleString("fa-IR") + " کیلوبایت";
   }
-  el("clear").onclick = () => cache("CLEAR_CACHE").catch(() => {
-    el("usage").textContent = "خطا در دسترسی به کش";
-  });
+  el("clear").onclick = () => cache("CLEAR_CACHE")
+    .then(() => { el("notice").textContent = "کش پاک شد."; })
+    .catch(() => { el("usage").textContent = "خطا در دسترسی به کش"; });
   cache("CACHE_INFO").catch(() => {});
   el("save").onclick = async () => {
     const prefs = {};

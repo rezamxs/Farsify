@@ -10,7 +10,12 @@ with open(os.path.join(SRC, "manifest.json"), encoding="utf-8") as f:
     VERSION = json.load(f)["version"]
 DIST = os.path.join(SRC, "dist")
 
-FILES = ["content.js", "font.js", "background.js", "popup.html", "popup.js", "icon.png", "LICENSE"]
+FILES = [
+    "content.js", "font.js", "background.js",
+    "popup.html", "popup.js",
+    "icon.png", "icon-16.png", "icon-32.png", "icon-48.png",
+    "LICENSE",
+]
 
 def make(dest_name, manifest_mod, readme_name="README.md"):
     work = os.path.join(DIST, dest_name.replace(".zip", ""))
