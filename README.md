@@ -144,4 +144,10 @@ node --test tests/background.test.js
 
 [CI](https://github.com/rezamxs/Farsify/actions/workflows/ci.yml) also exercises the packaged content script and popup in Firefox and Chrome with mocked extension APIs and translation responses.
 
-[MIT license](LICENSE)
+### Contributing
+
+Bug reports and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for local build and test instructions.
+
+### Third-party notices and license
+
+Farsify is released under the [MIT License](LICENSE). Runtime font attribution for [Vazirmatn](https://github.com/rastikerdar/vazirmatn) (SIL OFL 1.1) and details on external translation endpoints are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
